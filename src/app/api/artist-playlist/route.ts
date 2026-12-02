@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { SaveInProgressError } from "@/lib/artist-playlist/errors";
 import { saveArtistPlaylist } from "@/lib/artist-playlist/save-playlist";
 import { encodeSavePlaylistStreamEvent } from "@/lib/artist-playlist/save-playlist-stream";
 import { SessionDeadError } from "@/lib/auth/errors";
@@ -43,6 +44,14 @@ export async function POST(request: Request) {
         if (error instanceof SessionDeadError) {
           controller.enqueue(
             encodeSavePlaylistStreamEvent({ type: "session-dead" }),
+          );
+        } else if (error instanceof SaveInProgressError) {
+          controller.enqueue(
+            encodeSavePlaylistStreamEvent({
+              type: "error",
+              message:
+                "This artist's playlist is already being created. Try again in a moment.",
+            }),
           );
         } else if (error instanceof SpotifyClientError) {
           controller.enqueue(

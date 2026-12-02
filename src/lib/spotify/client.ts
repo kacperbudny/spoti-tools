@@ -5,6 +5,7 @@ import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
 import {
   longRateLimitWait,
+  MAX_RATE_LIMIT_WAIT_SECONDS,
   rateLimitMessage,
   spotifyFailureFields,
   spotifyPath,
@@ -29,6 +30,7 @@ const SPOTIFY_API_BASE = "https://api.spotify.com/v1";
 const ARTIST_SEARCH_LIMIT = 10;
 const BLANK_PLAYLIST_DESCRIPTION = " ";
 const SLOW_SPOTIFY_MS = 5_000;
+const POST_RETRY_LIMIT = 2;
 const RETRIED_STATUSES = new Set([408, 413, 429, 500, 502, 503, 504]);
 
 export class SpotifyClientError extends Error {
@@ -193,6 +195,7 @@ export class SpotifyClient {
         json: init.json,
         timeout: 20_000,
         hooks: spotifyHooks(),
+        ...(init.method === "POST" ? { retry: rejectedPostRetry() } : {}),
       });
 
       if (init.readBody === false) {
@@ -258,6 +261,20 @@ export class SpotifyClient {
 
     return new SpotifyClientError();
   }
+}
+
+// Ky does not retry POST by default because a repeated write may apply twice.
+// A 429 means Spotify rejected the request without processing it, so retrying
+// is safe. Timeouts, network errors and 5xx may have been applied, so they
+// are never retried.
+function rejectedPostRetry() {
+  return {
+    limit: POST_RETRY_LIMIT,
+    methods: ["post" as const],
+    maxRetryAfter: MAX_RATE_LIMIT_WAIT_SECONDS * 1000,
+    shouldRetry: ({ error }: { error: Error }) =>
+      error instanceof HTTPError && error.response.status === 429,
+  };
 }
 
 function spotifyHooks() {

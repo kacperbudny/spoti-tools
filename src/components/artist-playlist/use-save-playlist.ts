@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   RELEASE_GROUPS,
   type ReleaseGroupSelection,
@@ -32,19 +32,42 @@ export function useSavePlaylist(selection: ReleaseGroupSelection) {
     setProgress(null);
   }
 
+  const currentSelectionKey = useRef(selectionKey);
+
+  useEffect(() => {
+    currentSelectionKey.current = selectionKey;
+  }, [selectionKey]);
+
   const saveMutation = useMutation({
-    mutationFn: (input: Parameters<typeof requestSavePlaylist>[0]) =>
-      requestSavePlaylist(input, setProgress),
+    mutationFn: (input: Parameters<typeof requestSavePlaylist>[0]) => {
+      const startedWith = currentSelectionKey.current;
+
+      return requestSavePlaylist(input, (update) => {
+        if (currentSelectionKey.current === startedWith) {
+          setProgress(update);
+        }
+      });
+    },
     onMutate: () => {
       setResult(null);
       setErrorMessage(null);
       setProgress(null);
+
+      return { selectionKey: currentSelectionKey.current };
     },
-    onSuccess: (value) => {
+    onSuccess: (value, _input, context) => {
+      if (context?.selectionKey !== currentSelectionKey.current) {
+        return;
+      }
+
       setProgress(null);
       setResult(value);
     },
-    onError: (error) => {
+    onError: (error, _input, context) => {
+      if (context?.selectionKey !== currentSelectionKey.current) {
+        return;
+      }
+
       if (error instanceof SessionDeadError) {
         router.push("/");
         return;

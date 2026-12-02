@@ -1,11 +1,14 @@
 import "server-only";
 
+import { SaveInProgressError } from "@/lib/artist-playlist/errors";
 import { loadArtistDiscography } from "@/lib/artist-playlist/load-discography";
 import { planArtistPlaylist } from "@/lib/artist-playlist/plan-artist-playlist";
 import type { Release } from "@/lib/artist-playlist/release";
 import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups";
 import {
+  claimPlaylistCreation,
   findRememberedPlaylistId,
+  releasePlaylistClaim,
   rememberPlaylist,
 } from "@/lib/artist-playlist/remember-playlist";
 import {
@@ -78,13 +81,31 @@ async function runSave(
       log,
     ),
   ]);
-  const plan = planArtistPlaylist({
+  let plan = planArtistPlaylist({
     artistId: input.artistId,
     artistName: input.artistName,
     releases,
     selection: input.selection,
     rememberedPlaylistId,
   });
+
+  if (plan.kind === "create") {
+    const claim = await claimPlaylistCreation(session.user.id, input.artistId);
+
+    if (claim.kind === "busy") {
+      throw new SaveInProgressError();
+    }
+
+    if (claim.kind === "remembered") {
+      plan = planArtistPlaylist({
+        artistId: input.artistId,
+        artistName: input.artistName,
+        releases,
+        selection: input.selection,
+        rememberedPlaylistId: claim.playlistId,
+      });
+    }
+  }
 
   if (plan.kind === "nothing") {
     log("plan", { kind: "nothing", releases: releases.length });
@@ -114,13 +135,21 @@ async function runSave(
   const writeSteps = Math.ceil(plan.trackIds.length / PLAYLIST_WRITE_CHUNK) + 2;
   onProgress?.(saveProgress("playlist", 0, writeSteps));
   log("playlist create", { tracks: plan.trackIds.length });
-  const created = await client.createPrivatePlaylist(plan.title);
-  log("playlist created", { playlistId: created.id });
-  await rememberPlaylist({
-    userId: session.user.id,
-    artistId: input.artistId,
-    playlistId: created.id,
-  });
+  let created: Awaited<ReturnType<SpotifyClient["createPrivatePlaylist"]>>;
+  try {
+    created = await client.createPrivatePlaylist(plan.title);
+    log("playlist created", { playlistId: created.id });
+    await rememberPlaylist({
+      userId: session.user.id,
+      artistId: input.artistId,
+      playlistId: created.id,
+    });
+  } catch (error) {
+    await releasePlaylistClaim(session.user.id, input.artistId).catch(
+      () => undefined,
+    );
+    throw error;
+  }
   await client.setPlaylistDescription(created.id);
   onProgress?.(saveProgress("playlist", 1, writeSteps));
   await writePlaylistTracks(

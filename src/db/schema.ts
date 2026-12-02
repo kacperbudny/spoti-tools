@@ -95,7 +95,9 @@ export const artistPlaylist = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     artistId: text("artist_id").notNull(),
-    playlistId: text("playlist_id").notNull(),
+    // Null while a save holds the (userId, artistId) claim and is still
+    // creating the Spotify playlist.
+    playlistId: text("playlist_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.artistId] })],

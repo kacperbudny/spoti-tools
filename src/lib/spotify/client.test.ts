@@ -136,6 +136,67 @@ describe("SpotifyClient", () => {
     expect(text).not.toContain("super-secret-token");
   });
 
+  test("retries a POST that Spotify rejected with a short 429", async () => {
+    let calls = 0;
+    spyOn(globalThis, "fetch").mockImplementation((async () => {
+      calls += 1;
+
+      if (calls === 1) {
+        return new Response(null, {
+          status: 429,
+          headers: { "retry-after": "0" },
+        });
+      }
+
+      return Response.json({ snapshot_id: "snapshot-1" });
+    }) as unknown as typeof fetch);
+
+    await new SpotifyClient("token").appendPlaylistItems("playlist-1", [
+      "spotify:track:1",
+    ]);
+
+    expect(calls).toBe(2);
+  });
+
+  test("gives up on a POST after bounded 429 retries", async () => {
+    let calls = 0;
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(globalThis, "fetch").mockImplementation((async () => {
+      calls += 1;
+
+      return new Response(null, {
+        status: 429,
+        headers: { "retry-after": "0" },
+      });
+    }) as unknown as typeof fetch);
+
+    await expect(
+      new SpotifyClient("token").appendPlaylistItems("playlist-1", [
+        "spotify:track:1",
+      ]),
+    ).rejects.toBeInstanceOf(SpotifyClientError);
+
+    expect(calls).toBe(3);
+  });
+
+  test("does not retry a POST after an ambiguous failure", async () => {
+    let calls = 0;
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(globalThis, "fetch").mockImplementation((async () => {
+      calls += 1;
+
+      return new Response(null, { status: 503 });
+    }) as unknown as typeof fetch);
+
+    await expect(
+      new SpotifyClient("token").appendPlaylistItems("playlist-1", [
+        "spotify:track:1",
+      ]),
+    ).rejects.toBeInstanceOf(SpotifyClientError);
+
+    expect(calls).toBe(1);
+  });
+
   test("a day-long rate limit fails instead of waiting", async () => {
     spyOn(globalThis, "fetch").mockImplementation(
       (async () =>
