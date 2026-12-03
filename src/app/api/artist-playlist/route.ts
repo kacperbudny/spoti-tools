@@ -29,43 +29,57 @@ export async function POST(request: Request) {
     );
   }
 
+  let open = true;
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      // The client may disconnect mid-save. Once it does, stop writing to the
+      // stream but let the save finish, so the playlist isn't left half-filled.
+      const send = (
+        event: Parameters<typeof encodeSavePlaylistStreamEvent>[0],
+      ) => {
+        if (!open) {
+          return;
+        }
+
+        try {
+          controller.enqueue(encodeSavePlaylistStreamEvent(event));
+        } catch {
+          open = false;
+        }
+      };
+
       try {
         const result = await saveArtistPlaylist(parsed.data, (progress) => {
-          controller.enqueue(
-            encodeSavePlaylistStreamEvent({ type: "progress", ...progress }),
-          );
+          send({ type: "progress", ...progress });
         });
-        controller.enqueue(
-          encodeSavePlaylistStreamEvent({ type: "result", result }),
-        );
+        send({ type: "result", result });
       } catch (error) {
         if (error instanceof SessionDeadError) {
-          controller.enqueue(
-            encodeSavePlaylistStreamEvent({ type: "session-dead" }),
-          );
+          send({ type: "session-dead" });
         } else if (error instanceof SaveInProgressError) {
-          controller.enqueue(
-            encodeSavePlaylistStreamEvent({
-              type: "error",
-              message:
-                "This artist's playlist is already being created. Try again in a moment.",
-            }),
-          );
+          send({
+            type: "error",
+            message:
+              "This artist's playlist is already being created. Try again in a moment.",
+          });
         } else if (error instanceof SpotifyClientError) {
-          controller.enqueue(
-            encodeSavePlaylistStreamEvent({
-              type: "error",
-              message: spotifyClientMessage(error),
-            }),
-          );
+          send({ type: "error", message: spotifyClientMessage(error) });
         } else {
           throw error;
         }
       }
 
-      controller.close();
+      if (open) {
+        try {
+          controller.close();
+        } catch {
+          open = false;
+        }
+      }
+    },
+    cancel() {
+      open = false;
     },
   });
 

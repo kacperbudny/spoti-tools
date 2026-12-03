@@ -26,6 +26,8 @@ import { SpotifyClient } from "@/lib/spotify/client";
 import { spotifyAlbumGroups } from "@/lib/spotify/map-discography";
 
 const PLAYLIST_WRITE_CHUNK = 100;
+const REMEMBER_ATTEMPTS = 3;
+const REMEMBER_RETRY_DELAY_MS = 300;
 
 export async function saveArtistPlaylist(
   input: {
@@ -138,18 +140,24 @@ async function runSave(
   let created: Awaited<ReturnType<SpotifyClient["createPrivatePlaylist"]>>;
   try {
     created = await client.createPrivatePlaylist(plan.title);
-    log("playlist created", { playlistId: created.id });
-    await rememberPlaylist({
-      userId: session.user.id,
-      artistId: input.artistId,
-      playlistId: created.id,
-    });
   } catch (error) {
+    // Nothing exists on Spotify yet, so the claim can be given back.
     await releasePlaylistClaim(session.user.id, input.artistId).catch(
       () => undefined,
     );
     throw error;
   }
+  log("playlist created", { playlistId: created.id });
+  // The playlist now exists. Keep the claim even if persisting fails, so a
+  // retry can't create a duplicate while this one is untracked.
+  await rememberCreatedPlaylist(
+    {
+      userId: session.user.id,
+      artistId: input.artistId,
+      playlistId: created.id,
+    },
+    log,
+  );
   await client.setPlaylistDescription(created.id);
   onProgress?.(saveProgress("playlist", 1, writeSteps));
   await writePlaylistTracks(
@@ -185,6 +193,30 @@ async function runSave(
     coverUrl,
     truncated: plan.truncated,
   };
+}
+
+async function rememberCreatedPlaylist(
+  input: { userId: string; artistId: string; playlistId: string },
+  log: SaveLogger,
+): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rememberPlaylist(input);
+      return;
+    } catch (error) {
+      log("remember failed", {
+        playlistId: input.playlistId,
+        attempt,
+        message: error instanceof Error ? error.message : String(error),
+      });
+
+      if (attempt >= REMEMBER_ATTEMPTS) {
+        throw error;
+      }
+
+      await delay(REMEMBER_RETRY_DELAY_MS * attempt);
+    }
+  }
 }
 
 async function writePlaylistTracks(
