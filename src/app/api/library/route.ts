@@ -1,6 +1,6 @@
 import { SessionDeadError } from "@/lib/auth/errors";
 import { getSpotifyAccessToken } from "@/lib/auth/session";
-import { encodeLibraryStreamEvent } from "@/lib/random-album/library-stream";
+import { encodeStreamEvent } from "@/lib/http/stream";
 import {
   SpotifyClient,
   SpotifyClientError,
@@ -17,25 +17,23 @@ export async function GET() {
           new SpotifyClient(accessToken),
           (loaded, total) => {
             controller.enqueue(
-              encodeLibraryStreamEvent({ type: "progress", loaded, total }),
+              encodeStreamEvent({ type: "progress", loaded, total }),
             );
           },
         );
 
         controller.enqueue(
-          encodeLibraryStreamEvent({
+          encodeStreamEvent({
             type: "complete",
             library,
           }),
         );
       } catch (error) {
         if (error instanceof SessionDeadError) {
-          controller.enqueue(
-            encodeLibraryStreamEvent({ type: "session-dead" }),
-          );
+          controller.enqueue(encodeStreamEvent({ type: "session-dead" }));
         } else if (error instanceof SpotifyClientError) {
           controller.enqueue(
-            encodeLibraryStreamEvent({
+            encodeStreamEvent({
               type: "error",
               reason: "source-unavailable",
               message: spotifyClientMessage(error),

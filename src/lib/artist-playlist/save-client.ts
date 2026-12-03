@@ -3,12 +3,13 @@ import * as z from "zod";
 import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups";
 import type { SavePlaylistResponse } from "@/lib/artist-playlist/save-playlist-response";
 import {
-  parseSavePlaylistStreamLine,
   type SavePlaylistStreamEvent,
+  savePlaylistStreamEventSchema,
 } from "@/lib/artist-playlist/save-playlist-stream";
 import type { SaveProgress } from "@/lib/artist-playlist/save-progress";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
+import { parseStreamLine } from "@/lib/http/stream";
 
 export class SavePlaylistError extends Error {
   constructor(message: string) {
@@ -99,7 +100,7 @@ async function* readSavePlaylistEvents(
       }
 
       try {
-        yield parseSavePlaylistStreamLine(line);
+        yield parseStreamLine(savePlaylistStreamEventSchema, line);
       } catch (error) {
         if (error instanceof z.ZodError || error instanceof SyntaxError) {
           throw new SavePlaylistError("Spotify failed. Try again.");

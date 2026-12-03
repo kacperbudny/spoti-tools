@@ -1,19 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import {
-  encodeSavePlaylistStreamEvent,
-  parseSavePlaylistStreamLine,
-} from "@/lib/artist-playlist/save-playlist-stream";
+import { savePlaylistStreamEventSchema } from "@/lib/artist-playlist/save-playlist-stream";
+import { encodeStreamEvent, parseStreamLine } from "@/lib/http/stream";
 
 describe("save playlist stream", () => {
   test("round-trips progress and a created playlist", () => {
-    const progress = encodeSavePlaylistStreamEvent({
+    const progress = encodeStreamEvent({
       type: "progress",
       label: "Retrieving the artist's songs",
       percent: 30,
       loaded: 4,
       total: 8,
     });
-    const created = encodeSavePlaylistStreamEvent({
+    const created = encodeStreamEvent({
       type: "result",
       result: {
         kind: "created",
@@ -29,7 +27,9 @@ describe("save playlist stream", () => {
       .trim()
       .split("\n");
 
-    expect(lines.map(parseSavePlaylistStreamLine)).toEqual([
+    expect(
+      lines.map((line) => parseStreamLine(savePlaylistStreamEventSchema, line)),
+    ).toEqual([
       {
         type: "progress",
         label: "Retrieving the artist's songs",

@@ -25,15 +25,3 @@ export const savePlaylistStreamEventSchema = z.discriminatedUnion("type", [
 export type SavePlaylistStreamEvent = z.infer<
   typeof savePlaylistStreamEventSchema
 >;
-
-export function parseSavePlaylistStreamLine(
-  line: string,
-): SavePlaylistStreamEvent {
-  return savePlaylistStreamEventSchema.parse(JSON.parse(line));
-}
-
-export function encodeSavePlaylistStreamEvent(
-  event: SavePlaylistStreamEvent,
-): Uint8Array {
-  return new TextEncoder().encode(`${JSON.stringify(event)}\n`);
-}

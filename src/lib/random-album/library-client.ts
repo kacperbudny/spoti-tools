@@ -1,10 +1,11 @@
 import { HTTPError } from "ky";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
+import { parseStreamLine } from "@/lib/http/stream";
 import type { Album } from "@/lib/random-album/album";
 import {
   type LibraryStreamEvent,
-  parseLibraryStreamLine,
+  libraryStreamEventSchema,
 } from "@/lib/random-album/library-stream";
 
 export class LibraryLoadError extends Error {
@@ -79,7 +80,7 @@ async function* readLibraryEvents(
       }
 
       try {
-        yield parseLibraryStreamLine(line);
+        yield parseStreamLine(libraryStreamEventSchema, line);
       } catch {
         throw new LibraryLoadError("Spotify failed. Try again.");
       }

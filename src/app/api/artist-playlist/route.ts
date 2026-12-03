@@ -1,11 +1,10 @@
 import * as z from "zod";
 import { SaveInProgressError } from "@/lib/artist-playlist/errors";
 import { saveArtistPlaylist } from "@/lib/artist-playlist/save-playlist";
-import { encodeSavePlaylistStreamEvent } from "@/lib/artist-playlist/save-playlist-stream";
+import type { SavePlaylistStreamEvent } from "@/lib/artist-playlist/save-playlist-stream";
 import { SessionDeadError } from "@/lib/auth/errors";
+import { encodeStreamEvent } from "@/lib/http/stream";
 import { SpotifyClientError, spotifyClientMessage } from "@/lib/spotify/client";
-
-export const maxDuration = 300;
 
 const savePlaylistRequestSchema = z.object({
   artistId: z.string().trim().min(1),
@@ -18,6 +17,7 @@ const savePlaylistRequestSchema = z.object({
   }),
 });
 
+// TODO: maybe this can be unified with other stream routes?
 export async function POST(request: Request) {
   const json: unknown = await request.json().catch(() => null);
   const parsed = savePlaylistRequestSchema.safeParse(json);
@@ -35,15 +35,13 @@ export async function POST(request: Request) {
     async start(controller) {
       // The client may disconnect mid-save. Once it does, stop writing to the
       // stream but let the save finish, so the playlist isn't left half-filled.
-      const send = (
-        event: Parameters<typeof encodeSavePlaylistStreamEvent>[0],
-      ) => {
+      const send = (event: SavePlaylistStreamEvent) => {
         if (!open) {
           return;
         }
 
         try {
-          controller.enqueue(encodeSavePlaylistStreamEvent(event));
+          controller.enqueue(encodeStreamEvent(event));
         } catch {
           open = false;
         }
