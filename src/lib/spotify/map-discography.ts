@@ -1,28 +1,9 @@
 import type { Release, Track } from "@/lib/artist-playlist/release";
-import {
-  RELEASE_GROUPS,
-  type ReleaseGroup,
-  type ReleaseGroupSelection,
-} from "@/lib/artist-playlist/release-groups";
+import type { ReleaseGroup } from "@/lib/artist-playlist/release-groups";
 import type {
-  SpotifyAlbumGroup,
   SpotifyAlbumTrack,
   SpotifyArtistAlbum,
 } from "@/lib/spotify/types";
-
-export function spotifyAlbumGroups(
-  selection: ReleaseGroupSelection,
-): SpotifyAlbumGroup[] {
-  return RELEASE_GROUPS.filter((group) => selection[group]).map((group) =>
-    group === "appearances" ? "appears_on" : group,
-  );
-}
-
-export function releaseGroupForAlbumGroup(
-  group: SpotifyAlbumGroup,
-): ReleaseGroup {
-  return group === "appears_on" ? "appearances" : group;
-}
 
 export function mapDiscographyRelease(
   album: SpotifyArtistAlbum,

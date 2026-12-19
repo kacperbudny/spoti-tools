@@ -13,7 +13,7 @@ export type SaveProgress = {
   total: number | null;
 };
 
-export function saveProgress(
+export function toSaveProgress(
   stage: SaveProgressStage,
   loaded: number,
   total: number,

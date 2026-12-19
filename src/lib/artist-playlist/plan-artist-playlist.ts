@@ -10,7 +10,7 @@ type PlannedTracks = {
   droppedTrackIds: string[];
 };
 
-export type ArtistPlaylistPlan =
+type ArtistPlaylistPlan =
   | { kind: "nothing" }
   | ({ kind: "create" } & PlannedTracks)
   | ({ kind: "rewrite"; playlistId: string } & PlannedTracks);

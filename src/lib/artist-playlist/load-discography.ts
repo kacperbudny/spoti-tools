@@ -1,12 +1,11 @@
 import type { Release } from "@/lib/artist-playlist/release";
-import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups";
-import { type SaveLogger, shouldLogTick } from "@/lib/artist-playlist/save-log";
-import type { SpotifyClient } from "@/lib/spotify/client";
 import {
-  mapDiscographyRelease,
-  releaseGroupForAlbumGroup,
-  spotifyAlbumGroups,
-} from "@/lib/spotify/map-discography";
+  RELEASE_GROUPS,
+  type ReleaseGroup,
+  type ReleaseGroupSelection,
+} from "@/lib/artist-playlist/release-groups";
+import type { SpotifyClient } from "@/lib/spotify/client";
+import { mapDiscographyRelease } from "@/lib/spotify/map-discography";
 import type {
   SpotifyAlbumGroup,
   SpotifyAlbumTrack,
@@ -16,7 +15,6 @@ import type {
 const ARTIST_ALBUMS_PAGE_SIZE = 10;
 const ALBUM_TRACKS_PAGE_SIZE = 50;
 const REQUEST_CONCURRENCY = 4;
-const ALBUM_LOG_STEP = 10;
 
 export type DiscographyLoadProgress = {
   stage: "releases" | "tracks";
@@ -29,19 +27,13 @@ export async function loadArtistDiscography(
   artistId: string,
   selection: ReleaseGroupSelection,
   onProgress?: (progress: DiscographyLoadProgress) => void,
-  log: SaveLogger = () => {},
 ): Promise<Release[]> {
   const includeGroups = spotifyAlbumGroups(selection);
 
   if (includeGroups.length === 0) {
-    log("releases", { groups: "none", albums: 0 });
     return [];
   }
 
-  log("releases", {
-    groups: includeGroups.join(","),
-    total: includeGroups.length,
-  });
   onProgress?.({
     stage: "releases",
     loaded: 0,
@@ -52,19 +44,8 @@ export async function loadArtistDiscography(
   const groupedAlbums = (
     await Promise.all(
       includeGroups.map(async (albumGroup) => {
-        const albums = await listArtistAlbums(
-          client,
-          artistId,
-          [albumGroup],
-          log,
-        );
+        const albums = await listArtistAlbums(client, artistId, [albumGroup]);
         finishedGroups += 1;
-        log("releases group", {
-          group: albumGroup,
-          albums: albums.length,
-          loaded: finishedGroups,
-          total: includeGroups.length,
-        });
         onProgress?.({
           stage: "releases",
           loaded: finishedGroups,
@@ -76,29 +57,13 @@ export async function loadArtistDiscography(
     )
   ).flat();
 
-  log("album tracks", { loaded: 0, total: groupedAlbums.length });
   onProgress?.({ stage: "tracks", loaded: 0, total: groupedAlbums.length });
   let finishedAlbums = 0;
-  let nextAlbum = 0;
   const tracksByAlbum = await mapPool(
     groupedAlbums,
     REQUEST_CONCURRENCY,
     async ({ album }) => {
-      const index = nextAlbum;
-      nextAlbum += 1;
-
-      if (
-        shouldLogTick(index, groupedAlbums.length, ALBUM_LOG_STEP) ||
-        index === groupedAlbums.length - 1
-      ) {
-        log("album tracks", {
-          albumId: album.id,
-          loaded: index,
-          total: groupedAlbums.length,
-        });
-      }
-
-      const tracks = await listAlbumTracks(client, album.id, log);
+      const tracks = await listAlbumTracks(client, album.id);
       finishedAlbums += 1;
       onProgress?.({
         stage: "tracks",
@@ -114,20 +79,27 @@ export async function loadArtistDiscography(
   );
 }
 
+function spotifyAlbumGroups(
+  selection: ReleaseGroupSelection,
+): SpotifyAlbumGroup[] {
+  return RELEASE_GROUPS.filter((group) => selection[group]).map((group) =>
+    group === "appearances" ? "appears_on" : group,
+  );
+}
+
+function releaseGroupForAlbumGroup(group: SpotifyAlbumGroup): ReleaseGroup {
+  return group === "appears_on" ? "appearances" : group;
+}
+
 async function listArtistAlbums(
   client: SpotifyClient,
   artistId: string,
   includeGroups: readonly SpotifyAlbumGroup[],
-  log: SaveLogger,
 ): Promise<SpotifyArtistAlbum[]> {
   const albums: SpotifyArtistAlbum[] = [];
   let offset = 0;
 
   while (true) {
-    log("releases request", {
-      group: includeGroups.join(","),
-      offset,
-    });
     const page = await client.getArtistAlbumsPage(
       artistId,
       includeGroups,
@@ -147,16 +119,11 @@ async function listArtistAlbums(
 async function listAlbumTracks(
   client: SpotifyClient,
   albumId: string,
-  log: SaveLogger,
 ): Promise<SpotifyAlbumTrack[]> {
   const tracks: SpotifyAlbumTrack[] = [];
   let offset = 0;
 
   while (true) {
-    if (offset > 0) {
-      log("album tracks page", { albumId, offset, loaded: tracks.length });
-    }
-
     const page = await client.getAlbumTracksPage(
       albumId,
       offset,
