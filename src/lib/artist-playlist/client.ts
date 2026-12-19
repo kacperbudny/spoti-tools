@@ -1,15 +1,11 @@
 import { HTTPError } from "ky";
-import * as z from "zod";
 import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups";
 import type { SavePlaylistResponse } from "@/lib/artist-playlist/save-playlist-response";
-import {
-  type SavePlaylistStreamEvent,
-  savePlaylistStreamEventSchema,
-} from "@/lib/artist-playlist/save-playlist-stream";
+import { savePlaylistStreamEventSchema } from "@/lib/artist-playlist/save-playlist-stream";
 import type { SaveProgress } from "@/lib/artist-playlist/save-progress";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
-import { parseStreamLine } from "@/lib/http/stream";
+import { readStreamEvents } from "@/lib/http/stream";
 
 export class SavePlaylistError extends Error {
   constructor(message: string) {
@@ -18,7 +14,7 @@ export class SavePlaylistError extends Error {
   }
 }
 
-export async function requestSavePlaylist(
+export async function savePlaylist(
   input: {
     artistId: string;
     artistName: string;
@@ -49,7 +45,11 @@ export async function requestSavePlaylist(
     throw new SavePlaylistError("Spotify failed. Try again.");
   }
 
-  for await (const event of readSavePlaylistEvents(response.body)) {
+  for await (const event of readStreamEvents(
+    response.body,
+    savePlaylistStreamEventSchema,
+    () => new SavePlaylistError("Spotify failed. Try again."),
+  )) {
     switch (event.type) {
       case "progress":
         onProgress?.({
@@ -69,45 +69,4 @@ export async function requestSavePlaylist(
   }
 
   throw new SavePlaylistError("Spotify failed. Try again.");
-}
-
-async function* readSavePlaylistEvents(
-  body: ReadableStream<Uint8Array>,
-): AsyncGenerator<SavePlaylistStreamEvent> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
-
-    while (true) {
-      const newlineIndex = buffer.indexOf("\n");
-      if (newlineIndex === -1) {
-        break;
-      }
-
-      const line = buffer.slice(0, newlineIndex);
-      buffer = buffer.slice(newlineIndex + 1);
-
-      if (!line) {
-        continue;
-      }
-
-      try {
-        yield parseStreamLine(savePlaylistStreamEventSchema, line);
-      } catch (error) {
-        if (error instanceof z.ZodError || error instanceof SyntaxError) {
-          throw new SavePlaylistError("Spotify failed. Try again.");
-        }
-
-        throw error;
-      }
-    }
-  }
 }

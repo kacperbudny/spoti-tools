@@ -15,7 +15,7 @@ import {
 import {
   fetchSpotifyLibrary,
   LibraryLoadError,
-} from "@/lib/random-album/library-client";
+} from "@/lib/random-album/client";
 import { pickRandomAlbum } from "@/lib/random-album/pick-random-album";
 
 export function useRandomAlbum() {

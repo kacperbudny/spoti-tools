@@ -3,14 +3,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { SavePlaylistError, savePlaylist } from "@/lib/artist-playlist/client";
 import {
   RELEASE_GROUPS,
   type ReleaseGroupSelection,
 } from "@/lib/artist-playlist/release-groups";
-import {
-  requestSavePlaylist,
-  SavePlaylistError,
-} from "@/lib/artist-playlist/save-client";
 import type { SavePlaylistResponse } from "@/lib/artist-playlist/save-playlist-response";
 import type { SaveProgress } from "@/lib/artist-playlist/save-progress";
 import { SessionDeadError } from "@/lib/auth/errors";
@@ -25,6 +22,8 @@ export function useSavePlaylist(selection: ReleaseGroupSelection) {
   ).join();
   const [seenSelection, setSeenSelection] = useState(selectionKey);
 
+  // Reset the previous save's outcome when the selection changes, so we never
+  // show a result, error or progress for options that are no longer selected.
   if (seenSelection !== selectionKey) {
     setSeenSelection(selectionKey);
     setResult(null);
@@ -39,10 +38,10 @@ export function useSavePlaylist(selection: ReleaseGroupSelection) {
   }, [selectionKey]);
 
   const saveMutation = useMutation({
-    mutationFn: (input: Parameters<typeof requestSavePlaylist>[0]) => {
+    mutationFn: (input: Parameters<typeof savePlaylist>[0]) => {
       const startedWith = currentSelectionKey.current;
 
-      return requestSavePlaylist(input, (update) => {
+      return savePlaylist(input, (update) => {
         if (currentSelectionKey.current === startedWith) {
           setProgress(update);
         }
