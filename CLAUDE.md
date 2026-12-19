@@ -16,6 +16,8 @@ Single-context: `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/
 
 External APIs: keep vendor HTTP in `src/lib/<vendor>/`. Prefer simplicity. See `docs/agents/architecture.md`.
 
+Colocate whenever possible: keep errors, types, constants, and helpers in the module that uses them; extract only when reused by multiple modules. See `docs/agents/architecture.md`.
+
 ### UI components
 
 Prefer shadcn/ui primitives from `src/components/ui/` whenever one fits. See `docs/agents/ui.md`.

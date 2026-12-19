@@ -1,6 +1,5 @@
 import "server-only";
 
-import { SaveInProgressError } from "@/lib/artist-playlist/errors";
 import { loadArtistDiscography } from "@/lib/artist-playlist/load-discography";
 import { planArtistPlaylist } from "@/lib/artist-playlist/plan-artist-playlist";
 import type { Release } from "@/lib/artist-playlist/release";
@@ -28,6 +27,13 @@ import { spotifyAlbumGroups } from "@/lib/spotify/map-discography";
 const PLAYLIST_WRITE_CHUNK = 100;
 const REMEMBER_ATTEMPTS = 3;
 const REMEMBER_RETRY_DELAY_MS = 300;
+
+export class SaveInProgressError extends Error {
+  constructor() {
+    super("A playlist for this artist is already being created");
+    this.name = "SaveInProgressError";
+  }
+}
 
 export async function saveArtistPlaylist(
   input: {
