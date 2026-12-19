@@ -8,10 +8,12 @@ import {
 import type { Release } from "@/lib/artist-playlist/release";
 import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups";
 import {
+  acquirePlaylistWriteLock,
   claimPlaylistCreation,
   findRememberedPlaylistId,
   forgetPlaylist,
   releasePlaylistClaim,
+  releasePlaylistWriteLock,
   rememberPlaylist,
 } from "@/lib/artist-playlist/repository";
 import type { SavePlaylistResponse } from "@/lib/artist-playlist/save-playlist-response";
@@ -30,7 +32,7 @@ const REMEMBER_RETRY_DELAY_MS = 300;
 
 export class SaveInProgressError extends Error {
   constructor() {
-    super("A playlist for this artist is already being created");
+    super("A playlist for this artist is already being saved");
     this.name = "SaveInProgressError";
   }
 }
@@ -116,14 +118,30 @@ export async function saveArtistPlaylist(
   if (plan.kind === "rewrite") {
     // Only the Tracks change. A rename, a cover, or a public setting the User
     // made on Spotify stays as they left it.
-    await writePlaylistTracks(
-      client,
-      plan.playlistId,
-      plan.trackIds,
-      (written) => {
-        onProgress?.(toSaveProgress("playlist", written, writeSteps));
-      },
-    );
+    const lock = {
+      userId,
+      artistId: input.artistId,
+      playlistId: plan.playlistId,
+    };
+
+    // Replace-then-append is several requests. Two saves interleaving them
+    // would leave mixed or duplicated chunks, so one save writes at a time.
+    if (!(await acquirePlaylistWriteLock(lock))) {
+      throw new SaveInProgressError();
+    }
+
+    try {
+      await writePlaylistTracks(
+        client,
+        plan.playlistId,
+        plan.trackIds,
+        (written) => {
+          onProgress?.(toSaveProgress("playlist", written, writeSteps));
+        },
+      );
+    } finally {
+      await releasePlaylistWriteLock(lock).catch(() => undefined);
+    }
     const coverUrl = await playlistCover(
       client,
       plan.playlistId,
@@ -158,12 +176,22 @@ export async function saveArtistPlaylist(
     artistId: input.artistId,
     playlistId: created.id,
   });
-  await client.setPlaylistDescription(created.id);
-  onProgress?.(toSaveProgress("playlist", 1, writeSteps));
-  await writePlaylistTracks(client, created.id, plan.trackIds, (written) => {
-    onProgress?.(toSaveProgress("playlist", written + 1, writeSteps));
-  });
-  await client.makePlaylistPrivate(created.id, plan.title);
+  // Remembering the playlist also took its write lock, so no confirmed
+  // rewrite can start writing Tracks while this save is still filling it.
+  try {
+    await client.setPlaylistDescription(created.id);
+    onProgress?.(toSaveProgress("playlist", 1, writeSteps));
+    await writePlaylistTracks(client, created.id, plan.trackIds, (written) => {
+      onProgress?.(toSaveProgress("playlist", written + 1, writeSteps));
+    });
+    await client.makePlaylistPrivate(created.id, plan.title);
+  } finally {
+    await releasePlaylistWriteLock({
+      userId,
+      artistId: input.artistId,
+      playlistId: created.id,
+    }).catch(() => undefined);
+  }
   const coverUrl = await playlistCover(
     client,
     created.id,

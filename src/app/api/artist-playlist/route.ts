@@ -62,7 +62,7 @@ export async function POST(request: Request) {
           send({
             type: "error",
             message:
-              "This artist's playlist is already being created. Try again in a moment.",
+              "This artist's playlist is already being saved. Try again in a moment.",
           });
         } else if (error instanceof SpotifyClientError) {
           send({ type: "error", message: spotifyClientMessage(error) });

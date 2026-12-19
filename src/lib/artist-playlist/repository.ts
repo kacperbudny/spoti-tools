@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { artistPlaylist } from "@/db/schema";
 
@@ -65,7 +65,9 @@ export async function rememberPlaylist(input: {
 }): Promise<void> {
   await db
     .update(artistPlaylist)
-    .set({ playlistId: input.playlistId })
+    // The save that just created the playlist is still filling it, so it
+    // holds the write lock from the first moment the playlist is remembered.
+    .set({ playlistId: input.playlistId, writeLockedAt: sql`now()` })
     .where(
       and(
         eq(artistPlaylist.userId, input.userId),
@@ -101,6 +103,52 @@ export async function forgetPlaylist(input: {
 }): Promise<void> {
   await db
     .delete(artistPlaylist)
+    .where(
+      and(
+        eq(artistPlaylist.userId, input.userId),
+        eq(artistPlaylist.artistId, input.artistId),
+        eq(artistPlaylist.playlistId, input.playlistId),
+      ),
+    );
+}
+
+/**
+ * Takes the lease that serializes writes to one playlist's Tracks. Returns
+ * false while another save holds it. A lease that was never released (crashed
+ * save) can be taken over once stale.
+ */
+export async function acquirePlaylistWriteLock(input: {
+  userId: string;
+  artistId: string;
+  playlistId: string;
+}): Promise<boolean> {
+  const acquired = await db
+    .update(artistPlaylist)
+    .set({ writeLockedAt: sql`now()` })
+    .where(
+      and(
+        eq(artistPlaylist.userId, input.userId),
+        eq(artistPlaylist.artistId, input.artistId),
+        eq(artistPlaylist.playlistId, input.playlistId),
+        or(
+          isNull(artistPlaylist.writeLockedAt),
+          sql`${artistPlaylist.writeLockedAt} < now() - interval '5 minutes'`,
+        ),
+      ),
+    )
+    .returning({ artistId: artistPlaylist.artistId });
+
+  return acquired.length > 0;
+}
+
+export async function releasePlaylistWriteLock(input: {
+  userId: string;
+  artistId: string;
+  playlistId: string;
+}): Promise<void> {
+  await db
+    .update(artistPlaylist)
+    .set({ writeLockedAt: null })
     .where(
       and(
         eq(artistPlaylist.userId, input.userId),

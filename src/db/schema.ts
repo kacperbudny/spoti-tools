@@ -98,6 +98,9 @@ export const artistPlaylist = pgTable(
     // Null while a save holds the (userId, artistId) claim and is still
     // creating the Spotify playlist.
     playlistId: text("playlist_id"),
+    // Lease held by the one save that is writing this playlist's Tracks.
+    // Null when no save is writing; a lease that is never released goes stale.
+    writeLockedAt: timestamp("write_locked_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.artistId] })],
