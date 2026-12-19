@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 type AuthenticatedShellProps = {
   displayName: string;
-  email: string;
+  email: string | null;
   children?: ReactNode;
 };
 
@@ -197,7 +197,7 @@ function UserChip({
   email,
 }: {
   displayName: string;
-  email: string;
+  email: string | null;
 }) {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl bg-sidebar-accent px-3 py-2.5">
@@ -209,7 +209,11 @@ function UserChip({
       </span>
       <div className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className="truncate text-sm font-medium">{displayName}</span>
-        <span className="truncate text-xs text-muted-foreground">{email}</span>
+        {email ? (
+          <span className="truncate text-xs text-muted-foreground">
+            {email}
+          </span>
+        ) : null}
       </div>
       <SignOutIconButton />
     </div>

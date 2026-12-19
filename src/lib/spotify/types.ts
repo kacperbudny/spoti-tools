@@ -83,6 +83,11 @@ export const spotifyCreatedPlaylistSchema = z.object({
   }),
 });
 
+export const spotifyPlaylistRefSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
 export const spotifyPlaylistSnapshotSchema = z.object({
   snapshot_id: z.string(),
 });
@@ -109,6 +114,7 @@ export type SpotifyAlbumTrack = z.infer<typeof spotifyAlbumTrackSchema>;
 export type SpotifyAlbumTracksPage = z.infer<
   typeof spotifyAlbumTracksPageSchema
 >;
+export type SpotifyPlaylistRef = z.infer<typeof spotifyPlaylistRefSchema>;
 export type SpotifyCreatedPlaylist = z.infer<
   typeof spotifyCreatedPlaylistSchema
 >;

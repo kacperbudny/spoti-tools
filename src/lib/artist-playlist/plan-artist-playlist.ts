@@ -15,6 +15,10 @@ type ArtistPlaylistPlan =
   | ({ kind: "create" } & PlannedTracks)
   | ({ kind: "rewrite"; playlistId: string } & PlannedTracks);
 
+export function playlistTitle(artistName: string): string {
+  return `${artistName} discography`;
+}
+
 export function planArtistPlaylist(input: {
   artistId: string;
   artistName: string;
@@ -61,7 +65,7 @@ export function planArtistPlaylist(input: {
   }
 
   const planned = {
-    title: `${input.artistName} discography`,
+    title: playlistTitle(input.artistName),
     trackIds,
     truncated,
     droppedTrackIds,

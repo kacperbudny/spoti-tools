@@ -5,6 +5,14 @@ import type { FormEvent } from "react";
 import { useArtistPick } from "@/components/artist-playlist/use-artist-pick";
 import { useArtistSearch } from "@/components/artist-playlist/use-artist-search";
 import { useSavePlaylist } from "@/components/artist-playlist/use-save-playlist";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -90,7 +98,7 @@ function ArtistPlaylistConfigureStep({
 }) {
   const save = useSavePlaylist(selection);
 
-  if (save.result?.kind === "created") {
+  if (save.result?.kind === "created" || save.result?.kind === "rewritten") {
     return (
       <PlaylistSavedScreen
         title={save.result.title}
@@ -151,7 +159,51 @@ function SavePlaylistForm({
         result={save.result}
         errorMessage={save.errorMessage}
       />
+      <RewriteWarning
+        title={save.pendingRewrite?.title ?? null}
+        onReplace={save.confirmRewrite}
+        onCancel={save.cancelRewrite}
+      />
     </>
+  );
+}
+
+function RewriteWarning({
+  title,
+  onReplace,
+  onCancel,
+}: {
+  title: string | null;
+  onReplace: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <AlertDialog
+      open={title !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel();
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Replace this playlist?</AlertDialogTitle>
+          <AlertDialogDescription>
+            You already saved {title} to Spotify. Replace swaps its songs for
+            the ones selected now.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={onReplace}>
+            Replace
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -489,8 +541,6 @@ function SavePlaylistOutcome({
   result: SavePlaylistResponse | null;
   errorMessage: string | null;
 }) {
-  const playlistUrl = result && result.kind !== "nothing" ? result.url : null;
-
   return (
     <>
       {errorMessage ? (
@@ -502,16 +552,6 @@ function SavePlaylistOutcome({
         <output className="block text-sm text-muted-foreground">
           There is nothing to save.
         </output>
-      ) : null}
-      {playlistUrl ? (
-        <a
-          href={playlistUrl}
-          target="_blank"
-          rel="noreferrer"
-          className={cn(buttonVariants({ size: "lg" }), "h-12 w-full")}
-        >
-          Open playlist on Spotify
-        </a>
       ) : null}
     </>
   );

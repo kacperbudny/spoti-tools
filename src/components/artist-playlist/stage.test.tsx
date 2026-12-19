@@ -167,6 +167,73 @@ describe("ArtistPlaylistStage", () => {
     ).toBeNull();
   });
 
+  test("a later save warns, naming the playlist, before it writes anything", () => {
+    save = idleSave({ pendingRewrite: { title: "Ada discography" } });
+    render(<ArtistPlaylistStage />);
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("Ada discography");
+    expect(screen.getByRole("button", { name: "Replace" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  test("Replace confirms the rewrite", () => {
+    const confirmRewrite = mock(() => {});
+    const cancelRewrite = mock(() => {});
+    save = idleSave({
+      pendingRewrite: { title: "Ada discography" },
+      confirmRewrite,
+      cancelRewrite,
+    });
+    render(<ArtistPlaylistStage />);
+
+    screen.getByRole("button", { name: "Replace" }).click();
+
+    expect(confirmRewrite).toHaveBeenCalledTimes(1);
+    expect(cancelRewrite).not.toHaveBeenCalled();
+  });
+
+  test("Cancel backs out of the rewrite", () => {
+    const confirmRewrite = mock(() => {});
+    const cancelRewrite = mock(() => {});
+    save = idleSave({
+      pendingRewrite: { title: "Ada discography" },
+      confirmRewrite,
+      cancelRewrite,
+    });
+    render(<ArtistPlaylistStage />);
+
+    screen.getByRole("button", { name: "Cancel" }).click();
+
+    expect(cancelRewrite).toHaveBeenCalledTimes(1);
+    expect(confirmRewrite).not.toHaveBeenCalled();
+  });
+
+  test("no warning shows when nothing is being rewritten", () => {
+    render(<ArtistPlaylistStage />);
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("a rewritten playlist shows the same saved screen", () => {
+    save = idleSave({
+      result: {
+        kind: "rewritten",
+        url: "https://open.spotify.com/playlist/ada",
+        title: "Ada discography",
+        trackCount: 9,
+        coverUrl: null,
+        truncated: false,
+      },
+    });
+    render(<ArtistPlaylistStage />);
+
+    expect(
+      screen.getByRole("heading", { name: "Playlist successfully saved!" }),
+    ).toBeTruthy();
+    expect(screen.getByText("9 songs")).toBeTruthy();
+  });
+
   test("create another playlist clears the search and the picked artist", () => {
     save = idleSave({
       result: {
@@ -195,7 +262,10 @@ function idleSave(
     errorMessage: string | null;
     progress: SaveProgress | null;
     isSaving: boolean;
+    pendingRewrite: { title: string } | null;
     save: () => void;
+    confirmRewrite: () => void;
+    cancelRewrite: () => void;
   }> = {},
 ) {
   return {
@@ -203,7 +273,10 @@ function idleSave(
     errorMessage: null as string | null,
     progress: null as SaveProgress | null,
     isSaving: false,
+    pendingRewrite: null as { title: string } | null,
     save: () => {},
+    confirmRewrite: () => {},
+    cancelRewrite: () => {},
     ...overrides,
   };
 }

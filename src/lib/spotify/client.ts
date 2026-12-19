@@ -9,12 +9,14 @@ import {
   type SpotifyAlbumTracksPage,
   type SpotifyArtistAlbumsPage,
   type SpotifyCreatedPlaylist,
+  type SpotifyPlaylistRef,
   type SpotifySavedAlbumsPage,
   spotifyAlbumTracksPageSchema,
   spotifyArtistAlbumsPageSchema,
   spotifyArtistSearchSchema,
   spotifyCreatedPlaylistSchema,
   spotifyPlaylistImagesSchema,
+  spotifyPlaylistRefSchema,
   spotifyPlaylistSnapshotSchema,
   spotifySavedAlbumsPageSchema,
 } from "@/lib/spotify/types";
@@ -31,6 +33,13 @@ export class SpotifyClientError extends Error {
   constructor(message = "Spotify client error") {
     super(message);
     this.name = "SpotifyClientError";
+  }
+}
+
+export class SpotifyNotFoundError extends SpotifyClientError {
+  constructor() {
+    super("Spotify resource not found");
+    this.name = "SpotifyNotFoundError";
   }
 }
 
@@ -137,6 +146,30 @@ export class SpotifyClient {
     });
   }
 
+  /**
+   * The playlist as Spotify serves it now, or null once it is gone. Only a 404
+   * means gone.
+   * A forbidden read is an error, never "missing", so the caller neither warns
+   * about a playlist it cannot see nor creates a second one.
+   */
+  async findPlaylist(playlistId: string): Promise<SpotifyPlaylistRef | null> {
+    const url = new URL(`${SPOTIFY_API_BASE}/playlists/${playlistId}`);
+    url.searchParams.set("fields", "id,name");
+
+    try {
+      const body = await this.callSpotify(url, undefined, {
+        forbiddenIsDeadSession: false,
+      });
+      return this.parseSpotify(spotifyPlaylistRefSchema, body);
+    } catch (error) {
+      if (error instanceof SpotifyNotFoundError) {
+        return null;
+      }
+
+      throw error;
+    }
+  }
+
   async getPlaylistCoverUrl(playlistId: string): Promise<string | null> {
     const url = new URL(`${SPOTIFY_API_BASE}/playlists/${playlistId}/images`);
     const body = await this.callSpotify(url);
@@ -168,6 +201,9 @@ export class SpotifyClient {
   private async callSpotify(
     url: URL,
     init?: { method: "POST" | "PUT"; json: object; readBody?: boolean },
+    options: { forbiddenIsDeadSession: boolean } = {
+      forbiddenIsDeadSession: true,
+    },
   ): Promise<unknown> {
     const headers = {
       Authorization: `Bearer ${this.accessToken}`,
@@ -217,8 +253,15 @@ export class SpotifyClient {
       if (error instanceof HTTPError) {
         const status = error.response.status;
 
-        if (status === 401 || status === 403) {
+        if (
+          status === 401 ||
+          (status === 403 && options.forbiddenIsDeadSession)
+        ) {
           throw new SessionDeadError();
+        }
+
+        if (status === 404) {
+          throw new SpotifyNotFoundError();
         }
       }
 

@@ -28,7 +28,6 @@ describe("spotifyArtistAlbumsPageSchema", () => {
         { ...album, images: [{ url: "https://example.com/cover.jpg" }] },
         "album",
         [],
-        new Map(),
       ).imageUrl,
     ).toBe("https://example.com/cover.jpg");
   });
