@@ -15,6 +15,7 @@ import {
   releasePlaylistClaim,
   releasePlaylistWriteLock,
   rememberPlaylist,
+  renewPlaylistWriteLock,
 } from "@/lib/artist-playlist/repository";
 import type { SavePlaylistResponse } from "@/lib/artist-playlist/save-playlist-response";
 import {
@@ -118,7 +119,7 @@ export async function saveArtistPlaylist(
   if (plan.kind === "rewrite") {
     // Only the Tracks change. A rename, a cover, or a public setting the User
     // made on Spotify stays as they left it.
-    const lock = {
+    const key = {
       userId,
       artistId: input.artistId,
       playlistId: plan.playlistId,
@@ -126,7 +127,9 @@ export async function saveArtistPlaylist(
 
     // Replace-then-append is several requests. Two saves interleaving them
     // would leave mixed or duplicated chunks, so one save writes at a time.
-    if (!(await acquirePlaylistWriteLock(lock))) {
+    const token = await acquirePlaylistWriteLock(key);
+
+    if (!token) {
       throw new SaveInProgressError();
     }
 
@@ -135,12 +138,13 @@ export async function saveArtistPlaylist(
         client,
         plan.playlistId,
         plan.trackIds,
+        () => renewWriteLock(key, token),
         (written) => {
           onProgress?.(toSaveProgress("playlist", written, writeSteps));
         },
       );
     } finally {
-      await releasePlaylistWriteLock(lock).catch(() => undefined);
+      await releasePlaylistWriteLock(key, token).catch(() => undefined);
     }
     const coverUrl = await playlistCover(
       client,
@@ -171,26 +175,30 @@ export async function saveArtistPlaylist(
   }
   // The playlist now exists. Keep the claim even if persisting fails, so a
   // retry can't create a duplicate while this one is untracked.
-  await rememberCreatedPlaylist({
+  const key = {
     userId,
     artistId: input.artistId,
     playlistId: created.id,
-  });
-  // Remembering the playlist also took its write lock, so no confirmed
+  };
+  const token = crypto.randomUUID();
+  // Remembering the playlist also takes its write lock, so no confirmed
   // rewrite can start writing Tracks while this save is still filling it.
+  await rememberCreatedPlaylist({ ...key, writeLockToken: token });
   try {
     await client.setPlaylistDescription(created.id);
     onProgress?.(toSaveProgress("playlist", 1, writeSteps));
-    await writePlaylistTracks(client, created.id, plan.trackIds, (written) => {
-      onProgress?.(toSaveProgress("playlist", written + 1, writeSteps));
-    });
+    await writePlaylistTracks(
+      client,
+      created.id,
+      plan.trackIds,
+      () => renewWriteLock(key, token),
+      (written) => {
+        onProgress?.(toSaveProgress("playlist", written + 1, writeSteps));
+      },
+    );
     await client.makePlaylistPrivate(created.id, plan.title);
   } finally {
-    await releasePlaylistWriteLock({
-      userId,
-      artistId: input.artistId,
-      playlistId: created.id,
-    }).catch(() => undefined);
+    await releasePlaylistWriteLock(key, token).catch(() => undefined);
   }
   const coverUrl = await playlistCover(
     client,
@@ -251,6 +259,7 @@ async function rememberCreatedPlaylist(input: {
   userId: string;
   artistId: string;
   playlistId: string;
+  writeLockToken: string;
 }): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -266,10 +275,22 @@ async function rememberCreatedPlaylist(input: {
   }
 }
 
+// Stops the write the moment another save has taken the lease over, so two
+// saves never both write the same playlist.
+async function renewWriteLock(
+  key: { userId: string; artistId: string; playlistId: string },
+  token: string,
+): Promise<void> {
+  if (!(await renewPlaylistWriteLock(key, token))) {
+    throw new SaveInProgressError();
+  }
+}
+
 async function writePlaylistTracks(
   client: SpotifyClient,
   playlistId: string,
   trackIds: string[],
+  beforeEachWrite: () => Promise<void>,
   onWritten?: (written: number) => void,
 ): Promise<void> {
   const uris = trackIds.map((id) => `spotify:track:${id}`);
@@ -279,11 +300,13 @@ async function writePlaylistTracks(
     return;
   }
 
+  await beforeEachWrite();
   await client.replacePlaylistItems(playlistId, first);
   onWritten?.(1);
 
   let written = 1;
   for (const part of rest) {
+    await beforeEachWrite();
     await client.appendPlaylistItems(playlistId, part);
     written += 1;
     onWritten?.(written);

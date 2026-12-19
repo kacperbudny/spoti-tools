@@ -4,6 +4,10 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { artistPlaylist } from "@/db/schema";
 
+// A lease is renewed before every chunk, so it only goes stale when its save
+// died. Long enough to outlast one slow Spotify request.
+const WRITE_LEASE_MINUTES = 5;
+
 export type PlaylistClaim =
   | { kind: "claimed" }
   | { kind: "remembered"; playlistId: string }
@@ -62,12 +66,17 @@ export async function rememberPlaylist(input: {
   userId: string;
   artistId: string;
   playlistId: string;
+  writeLockToken: string;
 }): Promise<void> {
   await db
     .update(artistPlaylist)
     // The save that just created the playlist is still filling it, so it
     // holds the write lock from the first moment the playlist is remembered.
-    .set({ playlistId: input.playlistId, writeLockedAt: sql`now()` })
+    .set({
+      playlistId: input.playlistId,
+      writeLockedAt: sql`now()`,
+      writeLockToken: input.writeLockToken,
+    })
     .where(
       and(
         eq(artistPlaylist.userId, input.userId),
@@ -112,48 +121,66 @@ export async function forgetPlaylist(input: {
     );
 }
 
+type PlaylistKey = { userId: string; artistId: string; playlistId: string };
+
 /**
- * Takes the lease that serializes writes to one playlist's Tracks. Returns
- * false while another save holds it. A lease that was never released (crashed
- * save) can be taken over once stale.
+ * Takes the lease that serializes writes to one playlist's Tracks and returns
+ * the token that proves ownership, or null while another save holds it. A
+ * lease that was never released (crashed save) can be taken over once stale.
  */
-export async function acquirePlaylistWriteLock(input: {
-  userId: string;
-  artistId: string;
-  playlistId: string;
-}): Promise<boolean> {
+export async function acquirePlaylistWriteLock(
+  key: PlaylistKey,
+): Promise<string | null> {
+  const token = crypto.randomUUID();
   const acquired = await db
     .update(artistPlaylist)
-    .set({ writeLockedAt: sql`now()` })
+    .set({ writeLockedAt: sql`now()`, writeLockToken: token })
     .where(
       and(
-        eq(artistPlaylist.userId, input.userId),
-        eq(artistPlaylist.artistId, input.artistId),
-        eq(artistPlaylist.playlistId, input.playlistId),
+        playlistRow(key),
         or(
           isNull(artistPlaylist.writeLockedAt),
-          sql`${artistPlaylist.writeLockedAt} < now() - interval '5 minutes'`,
+          sql`${artistPlaylist.writeLockedAt} < now() - interval '${sql.raw(String(WRITE_LEASE_MINUTES))} minutes'`,
         ),
       ),
     )
     .returning({ artistId: artistPlaylist.artistId });
 
-  return acquired.length > 0;
+  return acquired.length > 0 ? token : null;
 }
 
-export async function releasePlaylistWriteLock(input: {
-  userId: string;
-  artistId: string;
-  playlistId: string;
-}): Promise<void> {
+/**
+ * Extends the lease while its owner is still writing. Returns false once the
+ * lease is no longer this token's: the owner must stop writing.
+ */
+export async function renewPlaylistWriteLock(
+  key: PlaylistKey,
+  token: string,
+): Promise<boolean> {
+  const renewed = await db
+    .update(artistPlaylist)
+    .set({ writeLockedAt: sql`now()` })
+    .where(and(playlistRow(key), eq(artistPlaylist.writeLockToken, token)))
+    .returning({ artistId: artistPlaylist.artistId });
+
+  return renewed.length > 0;
+}
+
+/** Releases the lease only if this token still owns it. */
+export async function releasePlaylistWriteLock(
+  key: PlaylistKey,
+  token: string,
+): Promise<void> {
   await db
     .update(artistPlaylist)
-    .set({ writeLockedAt: null })
-    .where(
-      and(
-        eq(artistPlaylist.userId, input.userId),
-        eq(artistPlaylist.artistId, input.artistId),
-        eq(artistPlaylist.playlistId, input.playlistId),
-      ),
-    );
+    .set({ writeLockedAt: null, writeLockToken: null })
+    .where(and(playlistRow(key), eq(artistPlaylist.writeLockToken, token)));
+}
+
+function playlistRow(key: PlaylistKey) {
+  return and(
+    eq(artistPlaylist.userId, key.userId),
+    eq(artistPlaylist.artistId, key.artistId),
+    eq(artistPlaylist.playlistId, key.playlistId),
+  );
 }

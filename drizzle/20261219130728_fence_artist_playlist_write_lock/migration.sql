@@ -1,0 +1,1 @@
+ALTER TABLE "artist_playlist" ADD COLUMN "write_lock_token" text;
