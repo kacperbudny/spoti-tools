@@ -9,6 +9,7 @@ import {
   type SpotifyAlbumTracksPage,
   type SpotifyArtistAlbumsPage,
   type SpotifyCreatedPlaylist,
+  type SpotifyPlaylistRef,
   type SpotifySavedAlbumsPage,
   spotifyAlbumTracksPageSchema,
   spotifyArtistAlbumsPageSchema,
@@ -146,23 +147,23 @@ export class SpotifyClient {
   }
 
   /**
-   * Whether Spotify still serves this playlist. Only a 404 means it is gone.
+   * The playlist as Spotify serves it now, or null once it is gone. Only a 404
+   * means gone.
    * A forbidden read is an error, never "missing", so the caller neither warns
    * about a playlist it cannot see nor creates a second one.
    */
-  async playlistExists(playlistId: string): Promise<boolean> {
+  async findPlaylist(playlistId: string): Promise<SpotifyPlaylistRef | null> {
     const url = new URL(`${SPOTIFY_API_BASE}/playlists/${playlistId}`);
-    url.searchParams.set("fields", "id");
+    url.searchParams.set("fields", "id,name");
 
     try {
       const body = await this.callSpotify(url, undefined, {
         forbiddenIsDeadSession: false,
       });
-      this.parseSpotify(spotifyPlaylistRefSchema, body);
-      return true;
+      return this.parseSpotify(spotifyPlaylistRefSchema, body);
     } catch (error) {
       if (error instanceof SpotifyNotFoundError) {
-        return false;
+        return null;
       }
 
       throw error;

@@ -22,6 +22,7 @@ import {
 import { SessionDeadError } from "@/lib/auth/errors";
 import { getSession, getSpotifyAccessToken } from "@/lib/auth/session";
 import { SpotifyClient } from "@/lib/spotify/client";
+import type { SpotifyPlaylistRef } from "@/lib/spotify/types";
 
 const PLAYLIST_WRITE_CHUNK = 100;
 const REMEMBER_ATTEMPTS = 3;
@@ -53,7 +54,7 @@ export async function saveArtistPlaylist(
   const client = new SpotifyClient(accessToken);
   const userId = session.user.id;
   const title = playlistTitle(input.artistName);
-  const existingPlaylistId = await findExistingPlaylistId(
+  const existingPlaylist = await findExistingPlaylist(
     client,
     userId,
     input.artistId,
@@ -61,7 +62,7 @@ export async function saveArtistPlaylist(
 
   // Warn before anything is read or written. The caller asks the User and
   // saves again with the rewrite confirmed.
-  if (existingPlaylistId && !input.replaceConfirmed) {
+  if (existingPlaylist && !input.replaceConfirmed) {
     return { kind: "confirm-rewrite", title };
   }
 
@@ -78,7 +79,7 @@ export async function saveArtistPlaylist(
     artistName: input.artistName,
     releases,
     selection: input.selection,
-    rememberedPlaylistId: existingPlaylistId,
+    rememberedPlaylistId: existingPlaylist?.id ?? null,
   });
 
   if (plan.kind === "create") {
@@ -134,7 +135,8 @@ export async function saveArtistPlaylist(
     return {
       kind: "rewritten",
       url: `https://open.spotify.com/playlist/${plan.playlistId}`,
-      title: plan.title,
+      // The User's own name for it, not the title this Tool would give it.
+      title: liveTitle(existingPlaylist, plan.playlistId, plan.title),
       trackCount: plan.trackIds.length,
       coverUrl,
       truncated: plan.truncated,
@@ -186,23 +188,35 @@ export async function saveArtistPlaylist(
  * If Spotify will not say, this throws: no warning about a playlist we cannot
  * see, and no second playlist.
  */
-async function findExistingPlaylistId(
+async function findExistingPlaylist(
   client: SpotifyClient,
   userId: string,
   artistId: string,
-): Promise<string | null> {
+): Promise<SpotifyPlaylistRef | null> {
   const playlistId = await findRememberedPlaylistId(userId, artistId);
 
   if (!playlistId) {
     return null;
   }
 
-  if (await client.playlistExists(playlistId)) {
-    return playlistId;
+  const playlist = await client.findPlaylist(playlistId);
+
+  if (playlist) {
+    return playlist;
   }
 
   await forgetPlaylist({ userId, artistId, playlistId });
   return null;
+}
+
+// A concurrent save can hand us a playlist we did not look up; fall back to
+// the constructed title for it.
+function liveTitle(
+  existing: SpotifyPlaylistRef | null,
+  playlistId: string,
+  fallback: string,
+): string {
+  return existing?.id === playlistId ? existing.name : fallback;
 }
 
 async function rememberCreatedPlaylist(input: {

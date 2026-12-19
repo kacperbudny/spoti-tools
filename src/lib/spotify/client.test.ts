@@ -104,7 +104,7 @@ describe("SpotifyClient", () => {
     expect(coverUrl).toBe("https://mosaic.scdn.co/640/cover");
   });
 
-  test("a remembered playlist that Spotify still serves exists", async () => {
+  test("a remembered playlist that Spotify still serves comes back with its live name", async () => {
     let path = "";
     spyOn(globalThis, "fetch").mockImplementation((async (
       input: RequestInfo | URL,
@@ -113,11 +113,11 @@ describe("SpotifyClient", () => {
       return Response.json({ id: "playlist-1", name: "Renamed by hand" });
     }) as unknown as typeof fetch);
 
-    const exists = await new SpotifyClient("token").playlistExists(
+    const playlist = await new SpotifyClient("token").findPlaylist(
       "playlist-1",
     );
 
-    expect(exists).toBe(true);
+    expect(playlist).toEqual({ id: "playlist-1", name: "Renamed by hand" });
     expect(path).toBe("/v1/playlists/playlist-1");
   });
 
@@ -128,11 +128,11 @@ describe("SpotifyClient", () => {
     );
     spyOn(console, "error").mockImplementation(() => {});
 
-    const exists = await new SpotifyClient("token").playlistExists(
+    const playlist = await new SpotifyClient("token").findPlaylist(
       "playlist-1",
     );
 
-    expect(exists).toBe(false);
+    expect(playlist).toBeNull();
   });
 
   test("a forbidden playlist read is an error, not a dead session or a missing playlist", async () => {
@@ -143,7 +143,7 @@ describe("SpotifyClient", () => {
     spyOn(console, "error").mockImplementation(() => {});
 
     const error = await new SpotifyClient("token")
-      .playlistExists("playlist-1")
+      .findPlaylist("playlist-1")
       .then(
         () => null,
         (caught: unknown) => caught,
@@ -161,7 +161,7 @@ describe("SpotifyClient", () => {
     spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      new SpotifyClient("token").playlistExists("playlist-1"),
+      new SpotifyClient("token").findPlaylist("playlist-1"),
     ).rejects.toBeInstanceOf(SessionDeadError);
   });
 
