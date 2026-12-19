@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/app/authenticated-shell";
+import { PLACEHOLDER_EMAIL_DOMAIN } from "@/lib/auth/server";
 import { getSession } from "@/lib/auth/session";
 
 export default async function DashboardLayout({
@@ -14,7 +15,11 @@ export default async function DashboardLayout({
   return (
     <AuthenticatedShell
       displayName={session.user.name}
-      email={session.user.email}
+      email={
+        session.user.email.endsWith(`@${PLACEHOLDER_EMAIL_DOMAIN}`)
+          ? null
+          : session.user.email
+      }
     >
       {children}
     </AuthenticatedShell>
