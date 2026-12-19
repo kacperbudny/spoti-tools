@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { albumSchema } from "@/lib/random-album/album";
 
+// TODO: maybe this can be unified with other stream schemas?
 export const libraryStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("progress"),
@@ -22,13 +23,3 @@ export const libraryStreamEventSchema = z.discriminatedUnion("type", [
 ]);
 
 export type LibraryStreamEvent = z.infer<typeof libraryStreamEventSchema>;
-
-export function parseLibraryStreamLine(line: string): LibraryStreamEvent {
-  return libraryStreamEventSchema.parse(JSON.parse(line));
-}
-
-export function encodeLibraryStreamEvent(
-  event: LibraryStreamEvent,
-): Uint8Array {
-  return new TextEncoder().encode(`${JSON.stringify(event)}\n`);
-}

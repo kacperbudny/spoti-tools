@@ -1,0 +1,1 @@
+ALTER TABLE "artist_playlist" ALTER COLUMN "playlist_id" DROP NOT NULL;
