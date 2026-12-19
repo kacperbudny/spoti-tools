@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { HTTPError } from "ky";
+import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
 import {
   SpotifyClient,
@@ -101,6 +102,67 @@ describe("SpotifyClient", () => {
     );
 
     expect(coverUrl).toBe("https://mosaic.scdn.co/640/cover");
+  });
+
+  test("a remembered playlist that Spotify still serves exists", async () => {
+    let path = "";
+    spyOn(globalThis, "fetch").mockImplementation((async (
+      input: RequestInfo | URL,
+    ) => {
+      path = new URL(input instanceof Request ? input.url : input).pathname;
+      return Response.json({ id: "playlist-1", name: "Renamed by hand" });
+    }) as unknown as typeof fetch);
+
+    const exists = await new SpotifyClient("token").playlistExists(
+      "playlist-1",
+    );
+
+    expect(exists).toBe(true);
+    expect(path).toBe("/v1/playlists/playlist-1");
+  });
+
+  test("a playlist Spotify answers 404 for is gone", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, { status: 404 })) as unknown as typeof fetch,
+    );
+    spyOn(console, "error").mockImplementation(() => {});
+
+    const exists = await new SpotifyClient("token").playlistExists(
+      "playlist-1",
+    );
+
+    expect(exists).toBe(false);
+  });
+
+  test("a forbidden playlist read is an error, not a dead session or a missing playlist", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, { status: 403 })) as unknown as typeof fetch,
+    );
+    spyOn(console, "error").mockImplementation(() => {});
+
+    const error = await new SpotifyClient("token")
+      .playlistExists("playlist-1")
+      .then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+
+    expect(error).toBeInstanceOf(SpotifyClientError);
+    expect(error).not.toBeInstanceOf(SessionDeadError);
+  });
+
+  test("an expired token on a playlist read is a dead session", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, { status: 401 })) as unknown as typeof fetch,
+    );
+    spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      new SpotifyClient("token").playlistExists("playlist-1"),
+    ).rejects.toBeInstanceOf(SessionDeadError);
   });
 
   test("logs a failed request with the path and status, not the access token", async () => {

@@ -19,6 +19,7 @@ export async function savePlaylist(
     artistId: string;
     artistName: string;
     selection: ReleaseGroupSelection;
+    replaceConfirmed: boolean;
   },
   onProgress?: (progress: SaveProgress) => void,
 ): Promise<SavePlaylistResponse> {

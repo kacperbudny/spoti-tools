@@ -83,6 +83,10 @@ export const spotifyCreatedPlaylistSchema = z.object({
   }),
 });
 
+export const spotifyPlaylistRefSchema = z.object({
+  id: z.string(),
+});
+
 export const spotifyPlaylistSnapshotSchema = z.object({
   snapshot_id: z.string(),
 });

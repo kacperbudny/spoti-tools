@@ -1,12 +1,16 @@
 import "server-only";
 
 import { loadArtistDiscography } from "@/lib/artist-playlist/load-discography";
-import { planArtistPlaylist } from "@/lib/artist-playlist/plan-artist-playlist";
+import {
+  planArtistPlaylist,
+  playlistTitle,
+} from "@/lib/artist-playlist/plan-artist-playlist";
 import type { Release } from "@/lib/artist-playlist/release";
 import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups";
 import {
   claimPlaylistCreation,
   findRememberedPlaylistId,
+  forgetPlaylist,
   releasePlaylistClaim,
   rememberPlaylist,
 } from "@/lib/artist-playlist/repository";
@@ -35,6 +39,7 @@ export async function saveArtistPlaylist(
     artistId: string;
     artistName: string;
     selection: ReleaseGroupSelection;
+    replaceConfirmed: boolean;
   },
   onProgress?: (progress: SaveProgress) => void,
 ): Promise<SavePlaylistResponse> {
@@ -46,28 +51,50 @@ export async function saveArtistPlaylist(
 
   const accessToken = await getSpotifyAccessToken();
   const client = new SpotifyClient(accessToken);
-  const [rememberedPlaylistId, releases] = await Promise.all([
-    findRememberedPlaylistId(session.user.id, input.artistId),
-    loadArtistDiscography(client, input.artistId, input.selection, (update) => {
+  const userId = session.user.id;
+  const title = playlistTitle(input.artistName);
+  const existingPlaylistId = await findExistingPlaylistId(
+    client,
+    userId,
+    input.artistId,
+  );
+
+  // Warn before anything is read or written. The caller asks the User and
+  // saves again with the rewrite confirmed.
+  if (existingPlaylistId && !input.replaceConfirmed) {
+    return { kind: "confirm-rewrite", title };
+  }
+
+  const releases = await loadArtistDiscography(
+    client,
+    input.artistId,
+    input.selection,
+    (update) => {
       onProgress?.(toSaveProgress(update.stage, update.loaded, update.total));
-    }),
-  ]);
+    },
+  );
   let plan = planArtistPlaylist({
     artistId: input.artistId,
     artistName: input.artistName,
     releases,
     selection: input.selection,
-    rememberedPlaylistId,
+    rememberedPlaylistId: existingPlaylistId,
   });
 
   if (plan.kind === "create") {
-    const claim = await claimPlaylistCreation(session.user.id, input.artistId);
+    const claim = await claimPlaylistCreation(userId, input.artistId);
 
     if (claim.kind === "busy") {
       throw new SaveInProgressError();
     }
 
     if (claim.kind === "remembered") {
+      // A concurrent save created the playlist since we looked. Never rewrite
+      // a playlist the User has not been warned about.
+      if (!input.replaceConfirmed) {
+        return { kind: "confirm-rewrite", title };
+      }
+
       plan = planArtistPlaylist({
         artistId: input.artistId,
         artistName: input.artistName,
@@ -82,31 +109,50 @@ export async function saveArtistPlaylist(
     return { kind: "nothing" };
   }
 
+  const writeSteps = Math.ceil(plan.trackIds.length / PLAYLIST_WRITE_CHUNK) + 2;
+  onProgress?.(toSaveProgress("playlist", 0, writeSteps));
+
   if (plan.kind === "rewrite") {
-    await client.setPlaylistDescription(plan.playlistId);
-    await client.makePlaylistPrivate(plan.playlistId, plan.title);
+    // Only the Tracks change. A rename, a cover, or a public setting the User
+    // made on Spotify stays as they left it.
+    await writePlaylistTracks(
+      client,
+      plan.playlistId,
+      plan.trackIds,
+      (written) => {
+        onProgress?.(toSaveProgress("playlist", written, writeSteps));
+      },
+    );
+    const coverUrl = await playlistCover(
+      client,
+      plan.playlistId,
+      releases,
+      plan.trackIds[0],
+    );
+    onProgress?.(toSaveProgress("playlist", writeSteps, writeSteps));
+
     return {
-      kind: "rewrite",
+      kind: "rewritten",
       url: `https://open.spotify.com/playlist/${plan.playlistId}`,
+      title: plan.title,
+      trackCount: plan.trackIds.length,
+      coverUrl,
+      truncated: plan.truncated,
     };
   }
 
-  const writeSteps = Math.ceil(plan.trackIds.length / PLAYLIST_WRITE_CHUNK) + 2;
-  onProgress?.(toSaveProgress("playlist", 0, writeSteps));
   let created: Awaited<ReturnType<SpotifyClient["createPrivatePlaylist"]>>;
   try {
     created = await client.createPrivatePlaylist(plan.title);
   } catch (error) {
     // Nothing exists on Spotify yet, so the claim can be given back.
-    await releasePlaylistClaim(session.user.id, input.artistId).catch(
-      () => undefined,
-    );
+    await releasePlaylistClaim(userId, input.artistId).catch(() => undefined);
     throw error;
   }
   // The playlist now exists. Keep the claim even if persisting fails, so a
   // retry can't create a duplicate while this one is untracked.
   await rememberCreatedPlaylist({
-    userId: session.user.id,
+    userId,
     artistId: input.artistId,
     playlistId: created.id,
   });
@@ -132,6 +178,31 @@ export async function saveArtistPlaylist(
     coverUrl,
     truncated: plan.truncated,
   };
+}
+
+/**
+ * The remembered playlist, if Spotify still has it. A playlist Spotify no
+ * longer has is forgotten, so the save creates a new one without a warning.
+ * If Spotify will not say, this throws: no warning about a playlist we cannot
+ * see, and no second playlist.
+ */
+async function findExistingPlaylistId(
+  client: SpotifyClient,
+  userId: string,
+  artistId: string,
+): Promise<string | null> {
+  const playlistId = await findRememberedPlaylistId(userId, artistId);
+
+  if (!playlistId) {
+    return null;
+  }
+
+  if (await client.playlistExists(playlistId)) {
+    return playlistId;
+  }
+
+  await forgetPlaylist({ userId, artistId, playlistId });
+  return null;
 }
 
 async function rememberCreatedPlaylist(input: {

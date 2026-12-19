@@ -37,6 +37,8 @@ export function useSavePlaylist(selection: ReleaseGroupSelection) {
     currentSelectionKey.current = selectionKey;
   }, [selectionKey]);
 
+  const lastSaveInput = useRef<SaveInput | null>(null);
+
   const saveMutation = useMutation({
     mutationFn: (input: Parameters<typeof savePlaylist>[0]) => {
       const startedWith = currentSelectionKey.current;
@@ -76,14 +78,37 @@ export function useSavePlaylist(selection: ReleaseGroupSelection) {
     },
   });
 
+  function save(input: SaveInput) {
+    lastSaveInput.current = input;
+    saveMutation.mutate({ ...input, replaceConfirmed: false });
+  }
+
+  function confirmRewrite() {
+    if (!lastSaveInput.current) {
+      return;
+    }
+
+    saveMutation.mutate({ ...lastSaveInput.current, replaceConfirmed: true });
+  }
+
+  function cancelRewrite() {
+    setResult(null);
+  }
+
   return {
-    result,
+    result: result?.kind === "confirm-rewrite" ? null : result,
+    pendingRewrite:
+      result?.kind === "confirm-rewrite" ? { title: result.title } : null,
     errorMessage,
     progress,
     isSaving: saveMutation.isPending,
-    save: saveMutation.mutate,
+    save,
+    confirmRewrite,
+    cancelRewrite,
   };
 }
+
+type SaveInput = Omit<Parameters<typeof savePlaylist>[0], "replaceConfirmed">;
 
 function saveErrorMessage(error: unknown): string {
   if (error instanceof SavePlaylistError) {

@@ -89,3 +89,23 @@ export async function releasePlaylistClaim(
       ),
     );
 }
+
+/**
+ * Forgets a remembered playlist that Spotify no longer has. Guarded by the
+ * playlist id so it never drops a row a concurrent save has since replaced.
+ */
+export async function forgetPlaylist(input: {
+  userId: string;
+  artistId: string;
+  playlistId: string;
+}): Promise<void> {
+  await db
+    .delete(artistPlaylist)
+    .where(
+      and(
+        eq(artistPlaylist.userId, input.userId),
+        eq(artistPlaylist.artistId, input.artistId),
+        eq(artistPlaylist.playlistId, input.playlistId),
+      ),
+    );
+}

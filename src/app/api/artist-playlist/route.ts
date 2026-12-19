@@ -17,6 +17,7 @@ const savePlaylistRequestSchema = z.object({
     compilation: z.boolean(),
     appearances: z.boolean(),
   }),
+  replaceConfirmed: z.boolean(),
 });
 
 // TODO: maybe this can be unified with other stream routes?
