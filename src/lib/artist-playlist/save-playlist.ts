@@ -76,7 +76,7 @@ export async function saveArtistPlaylist(
   // Warn before anything is read or written. The caller asks the User and
   // saves again with the rewrite confirmed.
   if (existingPlaylist && !input.replaceConfirmed) {
-    return { kind: "confirm-rewrite", title };
+    return { kind: "confirm-rewrite", title: existingPlaylist.name };
   }
 
   const releases = await loadArtistDiscography(

@@ -28,6 +28,22 @@ const input = {
 afterEach(() => mock.restore());
 
 describe("saveArtistPlaylist", () => {
+  test("rewrite confirmation uses the remembered playlist's current Spotify name", async () => {
+    spyOn(repository, "findPlaylistState").mockResolvedValue({
+      kind: "remembered",
+      playlistId: "original",
+    });
+    spyOn(SpotifyClient.prototype, "findPlaylist").mockResolvedValue({
+      id: "original",
+      name: "Road trip",
+    });
+
+    expect(await saveArtistPlaylist(input)).toEqual({
+      kind: "confirm-rewrite",
+      title: "Road trip",
+    });
+  });
+
   test("after all three writes fail, a stale claim restores the original ID before asking to rewrite", async () => {
     const { create, claim, release, state } = setupCreation();
     spyOn(console, "error").mockImplementation(() => {});
