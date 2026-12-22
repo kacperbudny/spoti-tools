@@ -129,6 +129,7 @@ export class SpotifyClient {
       method: "POST",
       json: {
         name,
+        // TODO: Spotify currently ignores public: false here; the playlist stays public. Most probably a Spotify bug.
         public: false,
         collaborative: false,
         description: creationMarker(creationToken),
@@ -178,6 +179,7 @@ export class SpotifyClient {
     const url = new URL(`${SPOTIFY_API_BASE}/playlists/${playlistId}`);
     await this.callSpotify(url, {
       method: "PUT",
+      // TODO: Spotify currently ignores public: false here; the playlist stays public. Most probably a Spotify bug.
       json: { name, public: false },
       readBody: false,
     });
