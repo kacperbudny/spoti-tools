@@ -4,93 +4,57 @@ import {
   SaveInProgressError,
   saveArtistPlaylist,
 } from "@/lib/artist-playlist/save-playlist";
-import type { SavePlaylistStreamEvent } from "@/lib/artist-playlist/save-playlist-stream";
-import { SessionDeadError } from "@/lib/auth/errors";
-import { encodeStreamEvent } from "@/lib/http/stream";
-import { SpotifyClientError, spotifyClientMessage } from "@/lib/spotify/client";
+import { savePlaylistStreamEventSchema } from "@/lib/artist-playlist/save-playlist-stream";
+import { apiStreamRoute } from "@/lib/http/api-route";
 
-const savePlaylistRequestSchema = z.object({
-  artistId: z.string().trim().min(1),
-  artistName: z.string().trim().min(1),
-  selection: z.object({
-    album: z.boolean(),
-    single: z.boolean(),
-    compilation: z.boolean(),
-    appearances: z.boolean(),
-  }),
-  replaceConfirmed: z.boolean(),
-});
+const invalidSavePlaylistRequest = "Choose an artist and what to include.";
 
-// TODO: maybe this can be unified with other stream routes?
-export async function POST(request: Request) {
-  const json: unknown = await request.json().catch(() => null);
-  const parsed = savePlaylistRequestSchema.safeParse(json);
+const savePlaylistRequestSchema = z.object(
+  {
+    artistId: z
+      .string({ error: invalidSavePlaylistRequest })
+      .trim()
+      .min(1, invalidSavePlaylistRequest),
+    artistName: z
+      .string({ error: invalidSavePlaylistRequest })
+      .trim()
+      .min(1, invalidSavePlaylistRequest),
+    selection: z.object(
+      {
+        album: z.boolean({ error: invalidSavePlaylistRequest }),
+        single: z.boolean({ error: invalidSavePlaylistRequest }),
+        compilation: z.boolean({ error: invalidSavePlaylistRequest }),
+        appearances: z.boolean({ error: invalidSavePlaylistRequest }),
+      },
+      { error: invalidSavePlaylistRequest },
+    ),
+    replaceConfirmed: z.boolean({ error: invalidSavePlaylistRequest }),
+  },
+  { error: invalidSavePlaylistRequest },
+);
 
-  if (!parsed.success) {
-    return Response.json(
-      { message: "Choose an artist and what to include." },
-      { status: 400 },
-    );
-  }
-
-  let open = true;
-
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      // The client may disconnect mid-save. Once it does, stop writing to the
-      // stream but let the save finish, so the playlist isn't left half-filled.
-      const send = (event: SavePlaylistStreamEvent) => {
-        if (!open) {
-          return;
-        }
-
-        try {
-          controller.enqueue(encodeStreamEvent(event));
-        } catch {
-          open = false;
-        }
-      };
-
-      try {
-        const result = await saveArtistPlaylist(parsed.data, (progress) => {
-          send({ type: "progress", ...progress });
-        });
-        send({ type: "result", result });
-      } catch (error) {
-        if (error instanceof SessionDeadError) {
-          send({ type: "session-dead" });
-        } else if (error instanceof PlaylistRecoveryError) {
-          send({ type: "error", message: error.message });
-        } else if (error instanceof SaveInProgressError) {
-          send({
-            type: "error",
-            message:
-              "This artist's playlist is already being saved. Try again in a moment.",
-          });
-        } else if (error instanceof SpotifyClientError) {
-          send({ type: "error", message: spotifyClientMessage(error) });
-        } else {
-          throw error;
-        }
+export const POST = apiStreamRoute(
+  async ({ body, send }) => {
+    const result = await saveArtistPlaylist(body, (progress) => {
+      send({ type: "progress", ...progress });
+    });
+    send({ type: "result", result });
+  },
+  {
+    event: savePlaylistStreamEventSchema,
+    body: savePlaylistRequestSchema,
+    mapError(error) {
+      if (error instanceof PlaylistRecoveryError) {
+        return { type: "error", message: error.message };
       }
 
-      if (open) {
-        try {
-          controller.close();
-        } catch {
-          open = false;
-        }
+      if (error instanceof SaveInProgressError) {
+        return {
+          type: "error",
+          message:
+            "This artist's playlist is already being saved. Try again in a moment.",
+        };
       }
     },
-    cancel() {
-      open = false;
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "application/x-ndjson",
-      "Cache-Control": "private, no-store",
-    },
-  });
-}
+  },
+);
