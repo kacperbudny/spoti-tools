@@ -3,6 +3,7 @@ import {
   boolean,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -85,6 +86,26 @@ export const verification = pgTable(
       .notNull(),
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
+);
+
+export const artistPlaylist = pgTable(
+  "artist_playlist",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    artistId: text("artist_id").notNull(),
+    // Null until the Spotify create is resolved, including after a failed save.
+    playlistId: text("playlist_id"),
+    // Lease held by the one save that is writing this playlist's Tracks.
+    // Null when no save is writing; a lease that is never released goes stale.
+    writeLockedAt: timestamp("write_locked_at"),
+    // While playlistId is null, identifies the creation attempt on Spotify.
+    // Once remembered, only a fresh, private token can own the write lease.
+    writeLockToken: text("write_lock_token"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.artistId] })],
 );
 
 export const authRelations = defineRelations(

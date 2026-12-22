@@ -1,11 +1,9 @@
 import { HTTPError } from "ky";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
+import { readStreamEvents } from "@/lib/http/stream";
 import type { Album } from "@/lib/random-album/album";
-import {
-  type LibraryStreamEvent,
-  parseLibraryStreamLine,
-} from "@/lib/random-album/library-stream";
+import { libraryStreamEventSchema } from "@/lib/random-album/library-stream";
 
 export class LibraryLoadError extends Error {
   constructor(message: string) {
@@ -33,7 +31,11 @@ export async function fetchSpotifyLibrary(
     throw new LibraryLoadError("Spotify failed. Try again.");
   }
 
-  for await (const event of readLibraryEvents(response.body)) {
+  for await (const event of readStreamEvents(
+    response.body,
+    libraryStreamEventSchema,
+    () => new LibraryLoadError("Spotify failed. Try again."),
+  )) {
     switch (event.type) {
       case "progress":
         onProgress?.(event.loaded, event.total);
@@ -48,41 +50,4 @@ export async function fetchSpotifyLibrary(
   }
 
   throw new LibraryLoadError("Spotify failed. Try again.");
-}
-
-async function* readLibraryEvents(
-  body: ReadableStream<Uint8Array>,
-): AsyncGenerator<LibraryStreamEvent> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
-
-    while (true) {
-      const newlineIndex = buffer.indexOf("\n");
-      if (newlineIndex === -1) {
-        break;
-      }
-
-      const line = buffer.slice(0, newlineIndex);
-      buffer = buffer.slice(newlineIndex + 1);
-
-      if (!line) {
-        continue;
-      }
-
-      try {
-        yield parseLibraryStreamLine(line);
-      } catch {
-        throw new LibraryLoadError("Spotify failed. Try again.");
-      }
-    }
-  }
 }

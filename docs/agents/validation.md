@@ -20,6 +20,8 @@ const body: unknown = await http.get(url).json();
 return savedAlbumsPageSchema.parse(body);
 ```
 
-On parse failure, map to that boundary's domain error (e.g. `SpotifyUnavailableError`, `LibraryLoadError`). Do not surface `ZodError` in the UI.
+On parse failure, map to that boundary's domain error (e.g. `SpotifyClientError`, `LibraryLoadError`). Do not surface `ZodError` in the UI.
 
 Keep the schema next to the boundary it protects: vendor HTTP under `src/lib/<vendor>/`, app HTTP contracts next to the feature that owns the route.
+
+App route handlers go through `apiRoute` or `apiStreamRoute` in `src/lib/http/api-route.ts`. Pass `body` or `query` as a Zod schema; the wrapper parses the request and returns `{ message }` with status 400 when it does not match, using the first Zod issue message. Put any user-facing validation copy on the schema. Stream routes also pass the NDJSON `event` schema so `send` stays typed. The auth catch-all stays on better-auth's handler.
