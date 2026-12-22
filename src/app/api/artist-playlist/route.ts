@@ -1,5 +1,6 @@
 import * as z from "zod";
 import {
+  PlaylistRecoveryError,
   SaveInProgressError,
   saveArtistPlaylist,
 } from "@/lib/artist-playlist/save-playlist";
@@ -58,6 +59,8 @@ export async function POST(request: Request) {
       } catch (error) {
         if (error instanceof SessionDeadError) {
           send({ type: "session-dead" });
+        } else if (error instanceof PlaylistRecoveryError) {
+          send({ type: "error", message: error.message });
         } else if (error instanceof SaveInProgressError) {
           send({
             type: "error",

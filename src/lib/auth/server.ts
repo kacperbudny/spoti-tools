@@ -27,6 +27,7 @@ export const auth = betterAuth({
       scope: [
         "user-read-private",
         "user-library-read",
+        "playlist-read-private",
         "playlist-modify-public",
         "playlist-modify-private",
       ],

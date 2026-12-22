@@ -18,7 +18,9 @@ import {
   spotifyPlaylistImagesSchema,
   spotifyPlaylistRefSchema,
   spotifyPlaylistSnapshotSchema,
+  spotifyPlaylistsPageSchema,
   spotifySavedAlbumsPageSchema,
+  spotifyUserIdSchema,
 } from "@/lib/spotify/types";
 
 const SPOTIFY_API_BASE = "https://api.spotify.com/v1";
@@ -36,14 +38,18 @@ export class SpotifyClientError extends Error {
   }
 }
 
-export class SpotifyNotFoundError extends SpotifyClientError {
+// Unlike a timeout, 5xx or malformed success response, a rejection means the
+// caller can safely give up its claim on a non-idempotent write.
+export class SpotifyRequestRejectedError extends SpotifyClientError {}
+
+export class SpotifyNotFoundError extends SpotifyRequestRejectedError {
   constructor() {
     super("Spotify resource not found");
     this.name = "SpotifyNotFoundError";
   }
 }
 
-export class SpotifyRateLimitError extends SpotifyClientError {
+export class SpotifyRateLimitError extends SpotifyRequestRejectedError {
   readonly retryAfterSeconds: number;
 
   constructor(retryAfterSeconds: number) {
@@ -114,7 +120,10 @@ export class SpotifyClient {
     return this.parseSpotify(spotifyAlbumTracksPageSchema, body);
   }
 
-  async createPrivatePlaylist(name: string): Promise<SpotifyCreatedPlaylist> {
+  async createPrivatePlaylist(
+    name: string,
+    creationToken: string,
+  ): Promise<SpotifyCreatedPlaylist> {
     const url = new URL(`${SPOTIFY_API_BASE}/me/playlists`);
     const body = await this.callSpotify(url, {
       method: "POST",
@@ -122,10 +131,38 @@ export class SpotifyClient {
         name,
         public: false,
         collaborative: false,
-        description: BLANK_PLAYLIST_DESCRIPTION,
+        description: creationMarker(creationToken),
       },
     });
     return this.parseSpotify(spotifyCreatedPlaylistSchema, body);
+  }
+
+  async findPendingPlaylist(
+    creationToken: string,
+  ): Promise<SpotifyPlaylistRef | null> {
+    const me = await this.callSpotify(new URL(`${SPOTIFY_API_BASE}/me`));
+    const owner = this.parseSpotify(spotifyUserIdSchema, me);
+    const marker = creationMarker(creationToken);
+    const url = new URL(`${SPOTIFY_API_BASE}/me/playlists`);
+    url.searchParams.set("limit", "50");
+    let match: SpotifyPlaylistRef | null = null;
+    let offset = 0;
+
+    while (true) {
+      url.searchParams.set("offset", String(offset));
+      const body = await this.callSpotify(url);
+      const page = this.parseSpotify(spotifyPlaylistsPageSchema, body);
+      for (const playlist of page.items) {
+        if (playlist.owner.id !== owner.id || playlist.description !== marker) {
+          continue;
+        }
+        if (match) return null;
+        match = { id: playlist.id, name: playlist.name };
+      }
+      if (page.next === null) return match;
+      if (page.items.length === 0) throw new SpotifyClientError();
+      offset += page.items.length;
+    }
   }
 
   async setPlaylistDescription(playlistId: string): Promise<void> {
@@ -220,7 +257,7 @@ export class SpotifyClient {
       }
 
       const send = init.method === "POST" ? http.post : http.put;
-      const response = await send(url, {
+      const request = send(url, {
         headers,
         json: init.json,
         timeout: 20_000,
@@ -229,11 +266,11 @@ export class SpotifyClient {
       });
 
       if (init.readBody === false) {
-        await response.text();
+        await request.text();
         return null;
       }
 
-      return await response.json();
+      return await request.json();
     } catch (error) {
       if (error instanceof SpotifyRateLimitError) {
         throw error;
@@ -262,6 +299,10 @@ export class SpotifyClient {
 
         if (status === 404) {
           throw new SpotifyNotFoundError();
+        }
+
+        if (status >= 400 && status < 500 && status !== 408) {
+          throw new SpotifyRequestRejectedError();
         }
       }
 
@@ -301,6 +342,10 @@ export class SpotifyClient {
   }
 }
 
+function creationMarker(token: string): string {
+  return `SpotiTools pending: ${token}`;
+}
+
 // Ky does not retry POST by default because a repeated write may apply twice.
 // A 429 means Spotify rejected the request without processing it, so retrying
 // is safe. Timeouts, network errors and 5xx may have been applied, so they
@@ -310,8 +355,11 @@ function rejectedPostRetry() {
     limit: POST_RETRY_LIMIT,
     methods: ["post" as const],
     maxRetryAfter: MAX_RATE_LIMIT_WAIT_SECONDS * 1000,
+    // Defer to Ky for 429 so it honors Retry-After instead of forcing backoff.
     shouldRetry: ({ error }: { error: Error }) =>
-      error instanceof HTTPError && error.response.status === 429,
+      error instanceof HTTPError && error.response.status === 429
+        ? undefined
+        : false,
   };
 }
 

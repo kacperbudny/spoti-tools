@@ -88,6 +88,19 @@ export const spotifyPlaylistRefSchema = z.object({
   name: z.string(),
 });
 
+export const spotifyUserIdSchema = z.object({ id: z.string().min(1) });
+
+export const spotifyPlaylistsPageSchema = z.object({
+  items: z.array(
+    spotifyPlaylistRefSchema.extend({
+      id: z.string().min(1),
+      description: z.string().nullable(),
+      owner: spotifyUserIdSchema,
+    }),
+  ),
+  next: z.string().nullable(),
+});
+
 export const spotifyPlaylistSnapshotSchema = z.object({
   snapshot_id: z.string(),
 });

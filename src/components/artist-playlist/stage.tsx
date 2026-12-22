@@ -119,7 +119,11 @@ function ArtistPlaylistConfigureStep({
           Choose a different artist
         </ChangeArtistButton>
       </div>
-      <ReleaseGroupFieldset selection={selection} onToggle={onToggle} />
+      <ReleaseGroupFieldset
+        selection={selection}
+        disabled={save.isSaving}
+        onToggle={onToggle}
+      />
       <SavePlaylistForm
         artist={artist}
         selection={selection}
@@ -335,13 +339,15 @@ function ChangeArtistButton({
 
 function ReleaseGroupFieldset({
   selection,
+  disabled,
   onToggle,
 }: {
   selection: ReleaseGroupSelection;
+  disabled: boolean;
   onToggle: (group: ReleaseGroup) => void;
 }) {
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset disabled={disabled} className="flex flex-col gap-2">
       <legend className="mb-2 w-full text-base">
         What do you want to include in your playlist?
       </legend>
@@ -367,6 +373,7 @@ function ReleaseGroupFieldset({
             checked={selection[group]}
             onCheckedChange={() => onToggle(group)}
             aria-labelledby={`release-group-${group}-label`}
+            disabled={disabled}
             className="data-checked:border-cta data-checked:bg-cta [&_[data-slot=switch-thumb]]:data-checked:bg-cta-foreground"
           />
         </div>

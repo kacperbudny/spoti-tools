@@ -10,7 +10,7 @@ import type { ReleaseGroupSelection } from "@/lib/artist-playlist/release-groups
 import {
   acquirePlaylistWriteLock,
   claimPlaylistCreation,
-  findRememberedPlaylistId,
+  findPlaylistState,
   forgetPlaylist,
   releasePlaylistClaim,
   releasePlaylistWriteLock,
@@ -24,7 +24,10 @@ import {
 } from "@/lib/artist-playlist/save-progress";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { getSession, getSpotifyAccessToken } from "@/lib/auth/session";
-import { SpotifyClient } from "@/lib/spotify/client";
+import {
+  SpotifyClient,
+  SpotifyRequestRejectedError,
+} from "@/lib/spotify/client";
 import type { SpotifyPlaylistRef } from "@/lib/spotify/types";
 
 const PLAYLIST_WRITE_CHUNK = 100;
@@ -35,6 +38,13 @@ export class SaveInProgressError extends Error {
   constructor() {
     super("A playlist for this artist is already being saved");
     this.name = "SaveInProgressError";
+  }
+}
+
+export class PlaylistRecoveryError extends Error {
+  constructor() {
+    super("We couldn't verify the previous save. No new playlist was created.");
+    this.name = "PlaylistRecoveryError";
   }
 }
 
@@ -85,8 +95,13 @@ export async function saveArtistPlaylist(
     rememberedPlaylistId: existingPlaylist?.id ?? null,
   });
 
+  const creationToken = crypto.randomUUID();
   if (plan.kind === "create") {
-    const claim = await claimPlaylistCreation(userId, input.artistId);
+    const claim = await claimPlaylistCreation(
+      userId,
+      input.artistId,
+      creationToken,
+    );
 
     if (claim.kind === "busy") {
       throw new SaveInProgressError();
@@ -167,10 +182,18 @@ export async function saveArtistPlaylist(
 
   let created: Awaited<ReturnType<SpotifyClient["createPrivatePlaylist"]>>;
   try {
-    created = await client.createPrivatePlaylist(plan.title);
+    created = await client.createPrivatePlaylist(plan.title, creationToken);
   } catch (error) {
-    // Nothing exists on Spotify yet, so the claim can be given back.
-    await releasePlaylistClaim(userId, input.artistId).catch(() => undefined);
+    // An ambiguous POST (e.g. a lost response) needs the same reconciliation
+    // as a successful POST followed by a database outage.
+    if (
+      error instanceof SpotifyRequestRejectedError ||
+      error instanceof SessionDeadError
+    ) {
+      await releasePlaylistClaim(userId, input.artistId, creationToken).catch(
+        () => undefined,
+      );
+    }
     throw error;
   }
   // The playlist now exists. Keep the claim even if persisting fails, so a
@@ -183,7 +206,11 @@ export async function saveArtistPlaylist(
   const token = crypto.randomUUID();
   // Remembering the playlist also takes its write lock, so no confirmed
   // rewrite can start writing Tracks while this save is still filling it.
-  await rememberCreatedPlaylist({ ...key, writeLockToken: token });
+  await rememberCreatedPlaylist({
+    ...key,
+    creationToken,
+    writeLockToken: token,
+  });
   try {
     await client.setPlaylistDescription(created.id);
     onProgress?.(toSaveProgress("playlist", 1, writeSteps));
@@ -229,12 +256,32 @@ async function findExistingPlaylist(
   userId: string,
   artistId: string,
 ): Promise<SpotifyPlaylistRef | null> {
-  const playlistId = await findRememberedPlaylistId(userId, artistId);
+  const state = await findPlaylistState(userId, artistId);
 
-  if (!playlistId) {
+  if (!state) {
     return null;
   }
 
+  if (state.kind === "busy") throw new SaveInProgressError();
+  if (state.kind === "recover") {
+    // Older claims have no marker. Neither age nor a matching title proves
+    // which playlist is ours, or that the previous POST never succeeded.
+    if (!state.creationToken) throw new PlaylistRecoveryError();
+    const playlist = await client.findPendingPlaylist(state.creationToken);
+    if (!playlist) throw new PlaylistRecoveryError();
+
+    await rememberCreatedPlaylist({
+      userId,
+      artistId,
+      playlistId: playlist.id,
+      creationToken: state.creationToken,
+      writeLockToken: null,
+    });
+    await client.setPlaylistDescription(playlist.id);
+    return playlist;
+  }
+
+  const { playlistId } = state;
   const playlist = await client.findPlaylist(playlistId);
 
   if (playlist) {
@@ -255,23 +302,25 @@ function liveTitle(
   return existing?.id === playlistId ? existing.name : fallback;
 }
 
-async function rememberCreatedPlaylist(input: {
-  userId: string;
-  artistId: string;
-  playlistId: string;
-  writeLockToken: string;
-}): Promise<void> {
+async function rememberCreatedPlaylist(
+  input: Parameters<typeof rememberPlaylist>[0],
+): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await rememberPlaylist(input);
-      return;
+      if (await rememberPlaylist(input)) return;
     } catch (error) {
       if (attempt >= REMEMBER_ATTEMPTS) {
+        console.error("[artist-playlist] Could not remember playlist", {
+          creationToken: input.creationToken,
+          playlistId: input.playlistId,
+        });
         throw error;
       }
 
       await delay(REMEMBER_RETRY_DELAY_MS * attempt);
+      continue;
     }
+    throw new SaveInProgressError();
   }
 }
 

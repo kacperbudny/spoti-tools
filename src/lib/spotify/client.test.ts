@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe("SpotifyClient", () => {
-  test("creates a private playlist with a blank description", async () => {
+  test("creates a private playlist with its temporary recovery marker", async () => {
     let body: unknown;
     spyOn(http, "post").mockImplementation((_input, options) => {
       body = options?.json;
@@ -28,14 +28,77 @@ describe("SpotifyClient", () => {
       } as unknown as ReturnType<typeof http.post>;
     });
 
-    await new SpotifyClient("token").createPrivatePlaylist("Ada discography");
+    await new SpotifyClient("token").createPrivatePlaylist(
+      "Ada discography",
+      "claim-1",
+    );
 
     expect(body).toEqual({
       name: "Ada discography",
       public: false,
       collaborative: false,
-      description: " ",
+      description: "SpotiTools pending: claim-1",
     });
+  });
+
+  test("recovers by owner and exact marker across pages, never by title", async () => {
+    const playlist = {
+      id: "original",
+      name: "Ada discography",
+      description: "SpotiTools pending: claim-1",
+      owner: { id: "me" },
+    };
+    const paths: string[] = [];
+    spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
+      const url = new URL(input.url);
+      paths.push(url.pathname + url.search);
+      if (url.pathname === "/v1/me") return Response.json({ id: "me" });
+      if (url.searchParams.get("offset") === "0") {
+        return Response.json({
+          items: [
+            { ...playlist, id: "followed", owner: { id: "another" } },
+            { ...playlist, id: "same-title", description: null },
+          ],
+          next: "next",
+        });
+      }
+      return Response.json({
+        items: [{ ...playlist, name: "Renamed" }],
+        next: null,
+      });
+    }) as unknown as typeof fetch);
+
+    expect(
+      await new SpotifyClient("token").findPendingPlaylist("claim-1"),
+    ).toEqual({
+      id: "original",
+      name: "Renamed",
+    });
+    expect(paths).toEqual([
+      "/v1/me",
+      "/v1/me/playlists?limit=50&offset=0",
+      "/v1/me/playlists?limit=50&offset=2",
+    ]);
+  });
+
+  test("does not choose between two owned playlists with the same marker", async () => {
+    const owner = { id: "me" };
+    spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
+      if (input.url.endsWith("/me")) return Response.json(owner);
+      return Response.json({
+        items: ["first", "second"].map((id) => ({
+          id,
+          name: "Ada",
+          owner,
+          description: "SpotiTools pending: claim-1",
+        })),
+        next: null,
+      });
+    }) as unknown as typeof fetch);
+
+    expect(
+      await new SpotifyClient("token").findPendingPlaylist("claim-1"),
+    ).toBeNull();
   });
 
   test("writes a blank description on its own", async () => {
@@ -198,7 +261,34 @@ describe("SpotifyClient", () => {
     expect(text).not.toContain("super-secret-token");
   });
 
-  test("retries a POST that Spotify rejected with a short 429", async () => {
+  test.each([
+    "json",
+    "text",
+  ])("times out a successful write with a stalled %s body without retrying", async (format) => {
+    spyOn(console, "error").mockImplementation(() => {});
+    skipDelay(20_000);
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"snapshot_id":"ok"}'));
+        // Let an unguarded read succeed rather than hang the test runner.
+        setTimeout(() => controller.close(), 100);
+      },
+    });
+    const send = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(body),
+    );
+    const client = new SpotifyClient("token");
+    const write =
+      format === "json"
+        ? client.appendPlaylistItems("playlist-1", ["spotify:track:1"])
+        : client.setPlaylistDescription("playlist-1");
+
+    await expect(write).rejects.toBeInstanceOf(SpotifyClientError);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test("respects Retry-After before retrying a POST rejected with 429", async () => {
+    const timer = skipDelay(5_000);
     let calls = 0;
     spyOn(globalThis, "fetch").mockImplementation((async () => {
       calls += 1;
@@ -206,7 +296,7 @@ describe("SpotifyClient", () => {
       if (calls === 1) {
         return new Response(null, {
           status: 429,
-          headers: { "retry-after": "0" },
+          headers: { "retry-after": "5" },
         });
       }
 
@@ -218,6 +308,7 @@ describe("SpotifyClient", () => {
     ]);
 
     expect(calls).toBe(2);
+    expect(timer).toHaveBeenCalledWith(expect.any(Function), 5_000);
   });
 
   test("gives up on a POST after bounded 429 retries", async () => {
@@ -283,3 +374,13 @@ describe("SpotifyClient", () => {
     );
   });
 });
+
+function skipDelay(milliseconds: number) {
+  const timer = new Proxy(globalThis.setTimeout, {
+    apply(target, context, args) {
+      if (args[1] === milliseconds) args[1] = 0;
+      return Reflect.apply(target, context, args);
+    },
+  });
+  return spyOn(globalThis, "setTimeout").mockImplementation(timer);
+}

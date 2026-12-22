@@ -8,17 +8,21 @@ import { artistPlaylist } from "@/db/schema";
 // died. Long enough to outlast one slow Spotify request.
 const WRITE_LEASE_MINUTES = 5;
 
-export type PlaylistClaim =
-  | { kind: "claimed" }
+export type PlaylistState =
   | { kind: "remembered"; playlistId: string }
+  | { kind: "recover"; creationToken: string | null }
   | { kind: "busy" };
 
-export async function findRememberedPlaylistId(
+export async function findPlaylistState(
   userId: string,
   artistId: string,
-): Promise<string | null> {
-  const rows = await db
-    .select({ playlistId: artistPlaylist.playlistId })
+): Promise<PlaylistState | null> {
+  const [row] = await db
+    .select({
+      playlistId: artistPlaylist.playlistId,
+      creationToken: artistPlaylist.writeLockToken,
+      stale: sql<boolean>`${artistPlaylist.createdAt} < now() - interval '2 minutes'`,
+    })
     .from(artistPlaylist)
     .where(
       and(
@@ -28,77 +32,97 @@ export async function findRememberedPlaylistId(
     )
     .limit(1);
 
-  return rows[0]?.playlistId ?? null;
+  if (!row) return null;
+  if (row.playlistId) return { kind: "remembered", playlistId: row.playlistId };
+  if (!row.stale) return { kind: "busy" };
+  return { kind: "recover", creationToken: row.creationToken };
 }
 
 /**
- * Atomically claims the right to create the Spotify playlist for this
- * user/artist. The primary key guarantees only one concurrent save wins; a
- * claim that was never completed (crashed save) can be taken over once stale.
+ * Age permits reconciliation, never another create. Spotify may have accepted
+ * the POST even if no subsequent database write succeeded.
  */
 export async function claimPlaylistCreation(
   userId: string,
   artistId: string,
-): Promise<PlaylistClaim> {
+  creationToken: string,
+): Promise<
+  | { kind: "claimed" }
+  | { kind: "remembered"; playlistId: string }
+  | { kind: "busy" }
+> {
   const claimed = await db
     .insert(artistPlaylist)
-    .values({ userId, artistId, playlistId: null })
-    .onConflictDoUpdate({
-      target: [artistPlaylist.userId, artistPlaylist.artistId],
-      set: { createdAt: sql`now()` },
-      setWhere: and(
-        isNull(artistPlaylist.playlistId),
-        sql`${artistPlaylist.createdAt} < now() - interval '2 minutes'`,
-      ),
+    .values({
+      userId,
+      artistId,
+      playlistId: null,
+      writeLockToken: creationToken,
     })
+    .onConflictDoNothing()
     .returning({ artistId: artistPlaylist.artistId });
 
   if (claimed.length > 0) {
     return { kind: "claimed" };
   }
 
-  const playlistId = await findRememberedPlaylistId(userId, artistId);
-
-  return playlistId ? { kind: "remembered", playlistId } : { kind: "busy" };
+  const state = await findPlaylistState(userId, artistId);
+  return state?.kind === "remembered" ? state : { kind: "busy" };
 }
 
 export async function rememberPlaylist(input: {
   userId: string;
   artistId: string;
   playlistId: string;
-  writeLockToken: string;
-}): Promise<void> {
-  await db
+  creationToken: string;
+  writeLockToken: string | null;
+}): Promise<boolean> {
+  const updated = await db
     .update(artistPlaylist)
-    // The save that just created the playlist is still filling it, so it
-    // holds the write lock from the first moment the playlist is remembered.
+    // Creation takes the write lease immediately. Recovery only restores the
+    // mapping; a rewrite still needs confirmation and its own lease.
     .set({
       playlistId: input.playlistId,
-      writeLockedAt: sql`now()`,
+      writeLockedAt: input.writeLockToken ? sql`now()` : null,
       writeLockToken: input.writeLockToken,
     })
     .where(
-      and(
-        eq(artistPlaylist.userId, input.userId),
-        eq(artistPlaylist.artistId, input.artistId),
-        isNull(artistPlaylist.playlistId),
+      or(
+        pendingCreation(input.userId, input.artistId, input.creationToken),
+        // A retry after a lost database response may already own the lease.
+        input.writeLockToken
+          ? and(
+              playlistRow(input),
+              eq(artistPlaylist.writeLockToken, input.writeLockToken),
+            )
+          : undefined,
       ),
-    );
+    )
+    .returning({ artistId: artistPlaylist.artistId });
+  return updated.length > 0;
 }
 
 export async function releasePlaylistClaim(
   userId: string,
   artistId: string,
+  creationToken: string,
 ): Promise<void> {
   await db
     .delete(artistPlaylist)
-    .where(
-      and(
-        eq(artistPlaylist.userId, userId),
-        eq(artistPlaylist.artistId, artistId),
-        isNull(artistPlaylist.playlistId),
-      ),
-    );
+    .where(pendingCreation(userId, artistId, creationToken));
+}
+
+function pendingCreation(
+  userId: string,
+  artistId: string,
+  creationToken: string,
+) {
+  return and(
+    eq(artistPlaylist.userId, userId),
+    eq(artistPlaylist.artistId, artistId),
+    isNull(artistPlaylist.playlistId),
+    eq(artistPlaylist.writeLockToken, creationToken),
+  );
 }
 
 /**

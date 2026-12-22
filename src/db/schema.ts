@@ -95,14 +95,13 @@ export const artistPlaylist = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     artistId: text("artist_id").notNull(),
-    // Null while a save holds the (userId, artistId) claim and is still
-    // creating the Spotify playlist.
+    // Null until the Spotify create is resolved, including after a failed save.
     playlistId: text("playlist_id"),
     // Lease held by the one save that is writing this playlist's Tracks.
     // Null when no save is writing; a lease that is never released goes stale.
-    // The token says which save owns it, so a save that lost its lease can
-    // neither renew it nor release the save that took it over.
     writeLockedAt: timestamp("write_locked_at"),
+    // While playlistId is null, identifies the creation attempt on Spotify.
+    // Once remembered, only a fresh, private token can own the write lease.
     writeLockToken: text("write_lock_token"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
