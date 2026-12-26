@@ -60,7 +60,7 @@ export function AlbumRankingStage() {
             <li key={`${slot.rank}-${slot.albumId}`}>
               <RankedRow
                 slot={slot}
-                unranking={unrankingId === slot.albumId}
+                unranking={unrankingId !== null}
                 onUnrank={() => handleUnrank(slot.albumId)}
               />
             </li>

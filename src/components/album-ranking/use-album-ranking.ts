@@ -11,6 +11,7 @@ import {
 import { SessionDeadError } from "@/lib/auth/errors";
 
 const RANKED_PAGE_QUERY_PREFIX = ["album-ranking", "ranked-page"] as const;
+const UNRANK_MUTATION_SCOPE = { id: "album-ranking-unrank" } as const;
 
 export function useAlbumRanking() {
   const router = useRouter();
@@ -27,6 +28,7 @@ export function useAlbumRanking() {
 
   const unrankMutation = useMutation({
     mutationFn: (albumId: string) => unrankRelease(albumId, page),
+    scope: UNRANK_MUTATION_SCOPE,
     onSuccess: (loaded) => {
       dropOtherRankedPages(queryClient, loaded.page);
       queryClient.setQueryData(rankedPageQueryKey(loaded.page), loaded);

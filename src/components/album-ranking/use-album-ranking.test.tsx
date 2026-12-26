@@ -150,6 +150,81 @@ describe("useAlbumRanking", () => {
     fetchRankedPage.mockRestore();
     unrankRelease.mockRestore();
   });
+
+  test("a slower earlier Unrank does not restore a release a later Unrank already removed", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(
+      rankedPageWith([
+        { albumId: "album-1", title: "First" },
+        { albumId: "album-2", title: "Second" },
+      ]),
+    );
+
+    const firstUnrank = deferred<RankedPageResponse>();
+    const secondUnrank = deferred<RankedPageResponse>();
+    const unrankRelease = spyOn(
+      rankingClient,
+      "unrankRelease",
+    ).mockImplementation((albumId) => {
+      if (albumId === "album-1") {
+        return firstUnrank.promise;
+      }
+      return secondUnrank.promise;
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.handleUnrank("album-1");
+    });
+    act(() => {
+      result.current.handleUnrank("album-2");
+    });
+
+    await waitFor(() => {
+      expect(unrankRelease).toHaveBeenCalledWith("album-1", 1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    if (unrankRelease.mock.calls.some(([albumId]) => albumId === "album-2")) {
+      secondUnrank.resolve(rankedPageWith([]));
+      await waitFor(() => {
+        expect(result.current.rankedPage?.slots).toEqual([]);
+      });
+      firstUnrank.resolve(
+        rankedPageWith([{ albumId: "album-2", title: "Second" }]),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+    } else {
+      firstUnrank.resolve(
+        rankedPageWith([{ albumId: "album-2", title: "Second" }]),
+      );
+      await waitFor(() => {
+        expect(unrankRelease).toHaveBeenCalledWith("album-2", 1);
+      });
+      secondUnrank.resolve(rankedPageWith([]));
+      await waitFor(() => {
+        expect(result.current.rankedPage?.slots).toEqual([]);
+      });
+    }
+
+    expect(result.current.rankedPage?.slots).toEqual([]);
+    expect(result.current.rankedPage?.total).toBe(0);
+
+    fetchRankedPage.mockRestore();
+    unrankRelease.mockRestore();
+  });
 });
 
 function renderRankingHook(queryClient = rankingQueryClient()) {
@@ -188,4 +263,33 @@ function rankedPage(page: number, title: string): RankedPageResponse {
       },
     ],
   };
+}
+
+function rankedPageWith(
+  releases: { albumId: string; title: string }[],
+): RankedPageResponse {
+  return {
+    page: 1,
+    pageCount: 1,
+    total: releases.length,
+    slots: releases.map((release, index) => ({
+      kind: "available" as const,
+      rank: index + 1,
+      albumId: release.albumId,
+      title: release.title,
+      artists: ["Artist"],
+      year: 2020,
+      type: "album" as const,
+      listenUrl: `https://open.spotify.com/album/${release.albumId}`,
+      inLibrary: true,
+    })),
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
 }
