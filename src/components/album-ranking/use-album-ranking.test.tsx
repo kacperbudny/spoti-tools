@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useAlbumRanking } from "@/components/album-ranking/use-album-ranking";
+import type { RankedPageResponse } from "@/lib/album-ranking/client";
 import * as rankingClient from "@/lib/album-ranking/client";
-import type { RankedPageResponse } from "@/lib/album-ranking/ranked-page-response";
 
 afterEach(() => {
   cleanup();
