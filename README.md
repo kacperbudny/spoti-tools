@@ -7,7 +7,7 @@ Toolbox for Spotify, with things I find useful.
 - [x] Selecting random album from your collection
 - [ ] Selecting random song from your collection
 - [ ] Ranking albums from your collection
-- [ ] Saving all of artist's songs on a dedicated playlist
+- [x] Saving all of artist's songs on a dedicated playlist
 
 ## Live Preview
 
