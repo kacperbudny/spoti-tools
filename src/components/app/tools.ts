@@ -1,4 +1,4 @@
-import { Disc3, ListMusic } from "lucide-react";
+import { Disc3, ListMusic, ListOrdered } from "lucide-react";
 
 export const TOOLS = [
   {
@@ -12,6 +12,12 @@ export const TOOLS = [
     name: "Artist playlist",
     description: "Save an artist's discography to a private playlist.",
     icon: ListMusic,
+  },
+  {
+    href: "/app/album-ranking",
+    name: "Album ranking",
+    description: "Keep a personal ranking of releases.",
+    icon: ListOrdered,
   },
 ] as const;
 

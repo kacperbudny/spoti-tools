@@ -261,6 +261,62 @@ describe("SpotifyClient", () => {
     expect(text).not.toContain("super-secret-token");
   });
 
+  test("reads one album by id", async () => {
+    spyOn(globalThis, "fetch").mockImplementation((async (
+      input: RequestInfo | URL,
+    ) => {
+      const path = new URL(input instanceof Request ? input.url : input)
+        .pathname;
+      expect(path).toBe("/v1/albums/album-1");
+      return Response.json({
+        id: "album-1",
+        name: "Test Title",
+        album_type: "album",
+        artists: [{ name: "One" }],
+        release_date: "2019-05-01",
+        images: [{ url: "https://example.com/abc.jpg" }],
+        external_urls: { spotify: "https://open.spotify.com/album/album-1" },
+      });
+    }) as unknown as typeof fetch);
+
+    expect(await new SpotifyClient("token").getAlbum("album-1")).toEqual({
+      id: "album-1",
+      name: "Test Title",
+      album_type: "album",
+      artists: [{ name: "One" }],
+      release_date: "2019-05-01",
+      images: [{ url: "https://example.com/abc.jpg" }],
+      external_urls: { spotify: "https://open.spotify.com/album/album-1" },
+    });
+  });
+
+  test("an album Spotify answers 404 for is unavailable", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, { status: 404 })) as unknown as typeof fetch,
+    );
+    spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await new SpotifyClient("token").getAlbum("gone")).toBeNull();
+  });
+
+  test("checks library membership with album URIs", async () => {
+    let requested = "";
+    spyOn(globalThis, "fetch").mockImplementation((async (
+      input: RequestInfo | URL,
+    ) => {
+      requested = String(input instanceof Request ? input.url : input);
+      return Response.json([true, false]);
+    }) as unknown as typeof fetch);
+
+    expect(
+      await new SpotifyClient("token").checkSavedAlbums(["album-1", "album-2"]),
+    ).toEqual([true, false]);
+    expect(requested).toContain("/v1/me/library/contains");
+    expect(requested).toContain("spotify%3Aalbum%3Aalbum-1");
+    expect(requested).toContain("spotify%3Aalbum%3Aalbum-2");
+  });
+
   test.each([
     "json",
     "text",
