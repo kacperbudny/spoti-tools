@@ -1,10 +1,12 @@
 import type { Album } from "@/lib/random-album/album";
 import type { AlbumType } from "@/lib/random-album/album-types";
-import type { SpotifySavedAlbumItem } from "@/lib/spotify/types";
+import type { SpotifyAlbum, SpotifySavedAlbumItem } from "@/lib/spotify/types";
 
 export function mapSavedAlbum(item: SpotifySavedAlbumItem): Album {
-  const { album } = item;
+  return mapAlbum(item.album);
+}
 
+export function mapAlbum(album: SpotifyAlbum): Album {
   return {
     id: album.id,
     title: album.name,

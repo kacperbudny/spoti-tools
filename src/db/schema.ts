@@ -2,6 +2,7 @@ import { defineRelations } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -106,6 +107,24 @@ export const artistPlaylist = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.artistId] })],
+);
+
+export const ranking = pgTable(
+  "ranking",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    albumId: text("album_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.albumId] }),
+    uniqueIndex("ranking_userId_position_uidx").on(
+      table.userId,
+      table.position,
+    ),
+  ],
 );
 
 export const authRelations = defineRelations(

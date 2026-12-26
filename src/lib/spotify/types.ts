@@ -6,19 +6,23 @@ export const spotifyAlbumTypeSchema = z.enum([
   "compilation",
 ]);
 
-export const spotifySavedAlbumItemSchema = z.object({
-  album: z.object({
-    id: z.string(),
-    name: z.string(),
-    album_type: spotifyAlbumTypeSchema,
-    artists: z.array(z.object({ name: z.string() })),
-    release_date: z.string(),
-    images: z.array(z.object({ url: z.string() })),
-    external_urls: z.object({
-      spotify: z.string(),
-    }),
+export const spotifyAlbumSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  album_type: spotifyAlbumTypeSchema,
+  artists: z.array(z.object({ name: z.string() })),
+  release_date: z.string(),
+  images: z.array(z.object({ url: z.string() })),
+  external_urls: z.object({
+    spotify: z.string(),
   }),
 });
+
+export const spotifySavedAlbumItemSchema = z.object({
+  album: spotifyAlbumSchema,
+});
+
+export const spotifyLibraryContainsSchema = z.array(z.boolean());
 
 export const spotifySavedAlbumsPageSchema = z.object({
   items: z.array(spotifySavedAlbumItemSchema),
@@ -112,6 +116,7 @@ export const spotifyPlaylistImagesSchema = z.array(
 );
 
 export type SpotifyAlbumType = z.infer<typeof spotifyAlbumTypeSchema>;
+export type SpotifyAlbum = z.infer<typeof spotifyAlbumSchema>;
 export type SpotifySavedAlbumItem = z.infer<typeof spotifySavedAlbumItemSchema>;
 export type SpotifySavedAlbumsPage = z.infer<
   typeof spotifySavedAlbumsPageSchema

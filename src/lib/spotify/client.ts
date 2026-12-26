@@ -5,16 +5,19 @@ import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
 import { mapSpotifyArtistSearch } from "@/lib/spotify/map-artist";
 import {
+  type SpotifyAlbum,
   type SpotifyAlbumGroup,
   type SpotifyAlbumTracksPage,
   type SpotifyArtistAlbumsPage,
   type SpotifyCreatedPlaylist,
   type SpotifyPlaylistRef,
   type SpotifySavedAlbumsPage,
+  spotifyAlbumSchema,
   spotifyAlbumTracksPageSchema,
   spotifyArtistAlbumsPageSchema,
   spotifyArtistSearchSchema,
   spotifyCreatedPlaylistSchema,
+  spotifyLibraryContainsSchema,
   spotifyPlaylistImagesSchema,
   spotifyPlaylistRefSchema,
   spotifyPlaylistSnapshotSchema,
@@ -67,6 +70,36 @@ export function spotifyClientMessage(error: SpotifyClientError): string {
 
 export class SpotifyClient {
   constructor(private readonly accessToken: string) {}
+
+  async getAlbum(albumId: string): Promise<SpotifyAlbum | null> {
+    const url = new URL(`${SPOTIFY_API_BASE}/albums/${albumId}`);
+
+    try {
+      const body = await this.callSpotify(url);
+      return this.parseSpotify(spotifyAlbumSchema, body);
+    } catch (error) {
+      if (error instanceof SpotifyNotFoundError) {
+        return null;
+      }
+
+      throw error;
+    }
+  }
+
+  async checkSavedAlbums(albumIds: string[]): Promise<boolean[]> {
+    if (albumIds.length === 0) {
+      return [];
+    }
+
+    const url = new URL(`${SPOTIFY_API_BASE}/me/library/contains`);
+    url.searchParams.set(
+      "uris",
+      albumIds.map((albumId) => `spotify:album:${albumId}`).join(","),
+    );
+
+    const body = await this.callSpotify(url);
+    return this.parseSpotify(spotifyLibraryContainsSchema, body);
+  }
 
   async getSavedAlbumsPage(
     offset: number,
