@@ -37,3 +37,7 @@ Parse HTTP JSON, env, search params, and other system boundaries with Zod. See `
 ### Tests
 
 Use Bun; avoid `mock.module()` on `@/lib/*` from component tests — module mocks are process-global and `mock.restore()` does not clear them. See `docs/agents/testing.md`.
+
+### Browser verification
+
+Verify signed-in UI in the Cursor browser. Probe `/app` first; ask the User to Sign-in there only when the Landing appears. See `docs/agents/browser.md`.
