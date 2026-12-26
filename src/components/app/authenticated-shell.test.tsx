@@ -1,18 +1,13 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { mockInstallAffordance } from "@/test/mock-install-affordance";
+import { setTestPathname } from "@/test/next-navigation";
 
 mock.module("@/lib/auth/actions", () => ({
   signOut: async () => {},
 }));
 
 mockInstallAffordance();
-
-let pathname = "/app";
-
-mock.module("next/navigation", () => ({
-  usePathname: () => pathname,
-}));
 
 const { AuthenticatedShell } = await import(
   "@/components/app/authenticated-shell"
@@ -22,7 +17,7 @@ afterEach(cleanup);
 
 describe("AuthenticatedShell", () => {
   test("desktop nav lists Dashboard and Random album destinations", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const nav = screen.getByRole("navigation");
@@ -37,7 +32,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("desktop nav includes Sign-out", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     expect(
@@ -48,7 +43,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("phone Dashboard top bar shows display name and Sign-out", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const topBar = screen.getByRole("banner");
@@ -59,7 +54,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("phone Artist playlist top bar is Back to Dashboard only", () => {
-    pathname = "/app/artist-playlist";
+    setTestPathname("/app/artist-playlist");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const topBar = screen.getByRole("banner");
@@ -75,7 +70,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("phone Tool top bar is Back to Dashboard only", () => {
-    pathname = "/app/random-album";
+    setTestPathname("/app/random-album");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const topBar = screen.getByRole("banner");
@@ -91,7 +86,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("desktop nav attributes Spotify with the Marks", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const logo = within(screen.getByRole("navigation")).getByRole("img", {
@@ -102,7 +97,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("phone Dashboard top bar attributes Spotify with the Marks", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     expect(
@@ -111,7 +106,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("phone Tool top bar attributes Spotify with the Marks", () => {
-    pathname = "/app/album-ranking";
+    setTestPathname("/app/album-ranking");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     expect(
@@ -120,7 +115,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("desktop nav footer explains Install and how to dismiss it", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const nav = screen.getByRole("navigation");
@@ -133,7 +128,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("desktop nav still includes Install on a Tool page", () => {
-    pathname = "/app/random-album";
+    setTestPathname("/app/random-album");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     expect(
@@ -144,7 +139,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("phone Tool top bar does not include Install", () => {
-    pathname = "/app/random-album";
+    setTestPathname("/app/random-album");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     expect(
@@ -155,7 +150,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("desktop nav groups tool destinations under a Tools label", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     expect(
@@ -164,7 +159,7 @@ describe("AuthenticatedShell", () => {
   });
 
   test("desktop nav footer shows the user's name and email with a Sign-out control", () => {
-    pathname = "/app";
+    setTestPathname("/app");
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
 
     const nav = screen.getByRole("navigation");
