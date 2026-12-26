@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ranking } from "@/db/schema";
 import {
@@ -32,7 +32,7 @@ async function replaceRankingRows(
 ): Promise<void> {
   try {
     const written = await writeRankingRows(userId, albumIds, expectedAlbumIds);
-    if (!sameAlbumIds(written, albumIds)) {
+    if (!written.matched || !sameAlbumIds(written.rows, albumIds)) {
       throw new RankingConflictError();
     }
   } catch (error) {
@@ -50,12 +50,8 @@ async function writeRankingRows(
   userId: string,
   albumIds: string[],
   expectedAlbumIds: string[],
-): Promise<RankingEntry[]> {
-  const deleteMatchingRows = db
-    .delete(ranking)
-    .where(
-      and(eq(ranking.userId, userId), rankingMatches(userId, expectedAlbumIds)),
-    );
+): Promise<{ matched: boolean; rows: RankingEntry[] }> {
+  const deleteMatchingRows = rememberMatchAndDelete(userId, expectedAlbumIds);
   const loadWrittenRows = db
     .select({
       albumId: ranking.albumId,
@@ -66,16 +62,37 @@ async function writeRankingRows(
     .orderBy(asc(ranking.position));
 
   if (albumIds.length === 0) {
-    const [, written] = await db.batch([deleteMatchingRows, loadWrittenRows]);
-    return written;
+    const [gate, rows] = await db.batch([deleteMatchingRows, loadWrittenRows]);
+    return { matched: rankingReplaceMatched(gate), rows };
   }
 
-  const [, , written] = await db.batch([
+  const [gate, , rows] = await db.batch([
     deleteMatchingRows,
     insertRemainingRows(userId, albumIds),
     loadWrittenRows,
   ]);
-  return written;
+  return { matched: rankingReplaceMatched(gate), rows };
+}
+
+function rememberMatchAndDelete(userId: string, expectedAlbumIds: string[]) {
+  return db.execute(sql`
+    WITH matched AS (
+      SELECT (${rankingMatches(userId, expectedAlbumIds)}) AS ok
+    ),
+    deleted AS (
+      DELETE FROM ${ranking}
+      WHERE ${ranking.userId} = ${userId}
+        AND (SELECT ok FROM matched)
+      RETURNING 1
+    )
+    SELECT set_config(
+      'spoti.ranking_replace_matched',
+      (SELECT CASE WHEN ok THEN 'true' ELSE 'false' END FROM matched),
+      true
+    ) AS matched
+    FROM matched
+    CROSS JOIN (SELECT count(*) FROM deleted) AS deleted_rows
+  `);
 }
 
 function insertRemainingRows(userId: string, albumIds: string[]) {
@@ -90,10 +107,27 @@ function insertRemainingRows(userId: string, albumIds: string[]) {
         sql`, `,
       )}
     ) AS remaining(album_id, position)
-    WHERE NOT EXISTS (
-      SELECT 1 FROM ${ranking} WHERE ${ranking.userId} = ${userId}
-    )
+    WHERE current_setting('spoti.ranking_replace_matched', true) = 'true'
+      AND NOT EXISTS (
+        SELECT 1 FROM ${ranking} WHERE ${ranking.userId} = ${userId}
+      )
   `);
+}
+
+function rankingReplaceMatched(gate: unknown): boolean {
+  if (!gate || typeof gate !== "object" || !("rows" in gate)) {
+    return false;
+  }
+  if (!Array.isArray(gate.rows)) {
+    return false;
+  }
+  const row = gate.rows[0];
+  return (
+    !!row &&
+    typeof row === "object" &&
+    "matched" in row &&
+    row.matched === "true"
+  );
 }
 
 function rankingMatches(userId: string, expectedAlbumIds: string[]) {
