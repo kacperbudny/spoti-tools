@@ -88,8 +88,6 @@ export function AlbumRankingStage() {
           })}
         </nav>
       ) : null}
-
-      <SpotifyAttribution />
     </section>
   );
 }
@@ -178,21 +176,6 @@ function ListenLink({ href }: { href: string }) {
     >
       Listen on Spotify
     </a>
-  );
-}
-
-function SpotifyAttribution() {
-  return (
-    <p className="mt-auto flex items-center gap-3 pt-4">
-      {/* biome-ignore lint/performance/noImgElement: Official Spotify mark is a static public asset. */}
-      <img
-        src="/spotify-logo-white.svg"
-        alt="Spotify"
-        width={131}
-        height={40}
-        className="h-10 w-[131px] object-contain"
-      />
-    </p>
   );
 }
 

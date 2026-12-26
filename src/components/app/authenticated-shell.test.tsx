@@ -90,6 +90,35 @@ describe("AuthenticatedShell", () => {
     expect(within(topBar).queryByText("Ada")).toBeNull();
   });
 
+  test("desktop nav attributes Spotify with the Marks", () => {
+    pathname = "/app";
+    render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
+
+    const logo = within(screen.getByRole("navigation")).getByRole("img", {
+      name: "Spotify",
+    });
+    expect(logo.getAttribute("src")).toBe("/spotify-logo-white.svg");
+    expect(logo.getAttribute("width")).toBe("70");
+  });
+
+  test("phone Dashboard top bar attributes Spotify with the Marks", () => {
+    pathname = "/app";
+    render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
+
+    expect(
+      within(screen.getByRole("banner")).getByRole("img", { name: "Spotify" }),
+    ).toBeTruthy();
+  });
+
+  test("phone Tool top bar attributes Spotify with the Marks", () => {
+    pathname = "/app/album-ranking";
+    render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);
+
+    expect(
+      within(screen.getByRole("banner")).getByRole("img", { name: "Spotify" }),
+    ).toBeTruthy();
+  });
+
   test("desktop nav footer explains Install and how to dismiss it", () => {
     pathname = "/app";
     render(<AuthenticatedShell displayName="Ada" email="ada@example.com" />);

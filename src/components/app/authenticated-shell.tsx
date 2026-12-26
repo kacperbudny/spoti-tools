@@ -70,6 +70,7 @@ export function AuthenticatedShell({
         </div>
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-sidebar-border p-3">
+          <SpotifyMarks />
           <InstallNavFooter />
           <UserChip displayName={displayName} email={email} />
         </div>
@@ -147,6 +148,7 @@ function MobileTopBar({
           <>
             <AppLogo className="size-8 shrink-0 text-foreground" />
             <div className="flex min-w-0 items-center gap-2">
+              <SpotifyMarks />
               <span
                 aria-hidden
                 className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 font-heading text-xs font-medium"
@@ -160,13 +162,16 @@ function MobileTopBar({
             </div>
           </>
         ) : (
-          <Link
-            href={DASHBOARD_HREF}
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            <ArrowLeft aria-hidden className="size-4" />
-            Back to Dashboard
-          </Link>
+          <>
+            <Link
+              href={DASHBOARD_HREF}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              <ArrowLeft aria-hidden className="size-4" />
+              Back to Dashboard
+            </Link>
+            <SpotifyMarks />
+          </>
         )}
       </div>
     </header>
@@ -214,6 +219,19 @@ function UserChip({
       </div>
       <SignOutIconButton />
     </div>
+  );
+}
+
+function SpotifyMarks() {
+  return (
+    // biome-ignore lint/performance/noImgElement: Official Spotify mark is a static public asset.
+    <img
+      src="/spotify-logo-white.svg"
+      alt="Spotify"
+      width={70}
+      height={19}
+      className="h-auto w-[70px] shrink-0 object-contain"
+    />
   );
 }
 
