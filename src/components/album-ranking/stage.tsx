@@ -1,13 +1,11 @@
 "use client";
 
-import { ListOrdered } from "lucide-react";
+import { ListMinus, ListOrdered } from "lucide-react";
 import { useAlbumRanking } from "@/components/album-ranking/use-album-ranking";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RankedSlot } from "@/lib/album-ranking/ranking";
-import type { AlbumType } from "@/lib/random-album/album-types";
-import { cn } from "@/lib/utils";
 
 export function AlbumRankingStage() {
   const {
@@ -36,9 +34,9 @@ export function AlbumRankingStage() {
       {isLoading ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">Loading ranking…</p>
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
         </div>
       ) : null}
 
@@ -55,7 +53,7 @@ export function AlbumRankingStage() {
       ) : null}
 
       {!isLoading && rankedPage && rankedPage.slots.length > 0 ? (
-        <ol className="flex flex-col gap-3">
+        <ol className="flex flex-col gap-2">
           {rankedPage.slots.map((slot) => (
             <li key={`${slot.rank}-${slot.albumId}`}>
               <RankedRow
@@ -102,48 +100,31 @@ function RankedRow({
   onUnrank: () => void;
 }) {
   return (
-    <Card className="flex-row items-start gap-4 px-3 py-3">
-      <p className="w-8 shrink-0 pt-1 text-sm font-medium text-muted-foreground">
+    <Card className="flex-row items-center gap-3 px-3 py-2">
+      <p className="w-10 shrink-0 text-center font-heading text-2xl font-medium tabular-nums tracking-tight">
         {slot.rank}
       </p>
-      {slot.kind === "available" && slot.coverUrl ? (
-        <a
-          href={slot.listenUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0"
-        >
-          {/* biome-ignore lint/performance/noImgElement: Spotify cover URLs are external and dynamic. */}
-          <img
-            src={slot.coverUrl}
-            alt={`${slot.title} cover art`}
-            className="size-16 object-contain"
-          />
-        </a>
-      ) : (
-        <div className="size-16 shrink-0 bg-muted" />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <Cover slot={slot} />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {slot.kind === "available" ? (
           <>
-            <h2 className="truncate font-medium">{slot.title}</h2>
+            <h2 className="truncate font-medium">
+              <SpotifyLink href={slot.listenUrl}>{slot.title}</SpotifyLink>
+            </h2>
             <p className="truncate text-sm text-muted-foreground">
               {slot.artists.join(", ")}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {[slot.year, ALBUM_TYPE_LABELS[slot.type]]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            <ListenLink href={slot.listenUrl} />
           </>
         ) : (
-          <>
-            <h2 className="font-medium">
-              Spotify is not serving this release.
-            </h2>
-            {slot.listenUrl ? <ListenLink href={slot.listenUrl} /> : null}
-          </>
+          <h2 className="font-medium">
+            {slot.listenUrl ? (
+              <SpotifyLink href={slot.listenUrl}>
+                Spotify is not serving this release.
+              </SpotifyLink>
+            ) : (
+              "Spotify is not serving this release."
+            )}
+          </h2>
         )}
         {slot.inLibrary ? null : (
           <p className="text-xs text-muted-foreground">Not in library</p>
@@ -152,35 +133,44 @@ function RankedRow({
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon-sm"
+        aria-label="Unrank"
         onClick={onUnrank}
         disabled={unranking}
-        className="self-start text-muted-foreground"
+        className="text-muted-foreground hover:text-destructive"
       >
-        Unrank
+        <ListMinus aria-hidden />
       </Button>
     </Card>
   );
 }
 
-function ListenLink({ href }: { href: string }) {
+function Cover({ slot }: { slot: RankedSlot }) {
+  if (slot.kind === "available" && slot.coverUrl) {
+    return (
+      <a
+        href={slot.listenUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="shrink-0"
+      >
+        {/* biome-ignore lint/performance/noImgElement: Spotify cover URLs are external and dynamic. */}
+        <img
+          src={slot.coverUrl}
+          alt={`${slot.title} cover art`}
+          className="size-14 object-contain"
+        />
+      </a>
+    );
+  }
+
+  return <div className="size-14 shrink-0 bg-muted" />;
+}
+
+function SpotifyLink({ href, children }: { href: string; children: string }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className={cn(
-        buttonVariants({ variant: "link", size: "sm" }),
-        "h-auto px-0",
-      )}
-    >
-      Listen on Spotify
+    <a href={href} target="_blank" rel="noreferrer" className="hover:underline">
+      {children}
     </a>
   );
 }
-
-const ALBUM_TYPE_LABELS: Record<AlbumType, string> = {
-  album: "Album",
-  single: "Single",
-  compilation: "Compilation",
-};
