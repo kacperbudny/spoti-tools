@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlbumRankingError,
   fetchRankedPage,
@@ -17,6 +17,8 @@ export function useAlbumRanking() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageError, setPageError] = useState<unknown>(null);
+  const lastSuccessfulPageRef = useRef(1);
 
   const rankedPageQuery = useQuery({
     queryKey: rankedPageQueryKey(page),
@@ -46,12 +48,27 @@ export function useAlbumRanking() {
 
   useEffect(() => {
     const loadedPage = rankedPageQuery.data?.page;
-    if (loadedPage !== undefined && loadedPage !== page) {
-      setPage(loadedPage);
+    if (loadedPage !== undefined) {
+      lastSuccessfulPageRef.current = loadedPage;
+      if (loadedPage !== page) {
+        setPage(loadedPage);
+      }
     }
   }, [page, rankedPageQuery.data?.page]);
 
+  useEffect(() => {
+    if (!rankedPageQuery.isError) {
+      return;
+    }
+
+    setPageError(rankedPageQuery.error);
+    if (page !== lastSuccessfulPageRef.current) {
+      setPage(lastSuccessfulPageRef.current);
+    }
+  }, [page, rankedPageQuery.error, rankedPageQuery.isError]);
+
   const sessionDead =
+    pageError instanceof SessionDeadError ||
     rankedPageQuery.error instanceof SessionDeadError ||
     unrankMutation.error instanceof SessionDeadError;
 
@@ -64,7 +81,9 @@ export function useAlbumRanking() {
   return {
     rankedPage: rankedPageQuery.data ?? null,
     errorMessage: rankingErrorMessage(
-      sessionDead ? null : (rankedPageQuery.error ?? unrankMutation.error),
+      sessionDead
+        ? null
+        : (pageError ?? rankedPageQuery.error ?? unrankMutation.error),
     ),
     isLoading: rankedPageQuery.isPending,
     unrankingId: unrankMutation.isPending
@@ -73,7 +92,10 @@ export function useAlbumRanking() {
     handleUnrank: (albumId: string) => {
       unrankMutation.mutate(albumId);
     },
-    handlePageChange: setPage,
+    handlePageChange: (nextPage: number) => {
+      setPageError(null);
+      setPage(nextPage);
+    },
   };
 }
 

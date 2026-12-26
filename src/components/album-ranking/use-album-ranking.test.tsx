@@ -195,6 +195,53 @@ describe("useAlbumRanking", () => {
     unrankRelease.mockRestore();
   });
 
+  test("a failed ranked page fetch can be retried by opening that page again", async () => {
+    let pageTwoAttempts = 0;
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockImplementation(async (page) => {
+      if (page === 2) {
+        pageTwoAttempts += 1;
+        if (pageTwoAttempts === 1) {
+          throw new rankingClient.AlbumRankingError(
+            "Spotify failed. Try again.",
+          );
+        }
+      }
+
+      return rankedPage(page, page === 1 ? "First" : "Second");
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.handlePageChange(2);
+    });
+    await waitFor(() => {
+      expect(result.current.errorMessage).toBe("Spotify failed. Try again.");
+      expect(result.current.rankedPage?.slots[0]).toMatchObject({
+        title: "First",
+      });
+    });
+
+    act(() => {
+      result.current.handlePageChange(2);
+    });
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots[0]).toMatchObject({
+        title: "Second",
+      });
+    });
+    expect(pageTwoAttempts).toBe(2);
+
+    fetchRankedPage.mockRestore();
+  });
+
   test("a slower earlier Unrank does not restore a release a later Unrank already removed", async () => {
     let ranking = [
       { albumId: "album-1", title: "First" },

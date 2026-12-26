@@ -3,7 +3,12 @@ import type {
   RankingStore,
   SpotifyRankingSource,
 } from "@/lib/album-ranking/ranking";
-import { loadRanking, rankedPage, unrank } from "@/lib/album-ranking/ranking";
+import {
+  loadRanking,
+  RankingConflictError,
+  rankedPage,
+  unrank,
+} from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
 import { SpotifyClientError } from "@/lib/spotify/client";
@@ -13,6 +18,34 @@ describe("Album ranking", () => {
     const store = memoryRankingStore();
 
     expect(await loadRanking(store, "user-1")).toEqual([]);
+  });
+
+  test("Unrank retries when the Ranking changes before replace", async () => {
+    const store = memoryRankingStore({
+      "user-1": ["album-a", "album-b", "album-c"],
+    });
+    let replaceAttempts = 0;
+    const racingStore: RankingStore = {
+      load: (userId) => store.load(userId),
+      async replace(userId, albumIds, expectedAlbumIds) {
+        replaceAttempts += 1;
+        if (replaceAttempts === 1) {
+          await store.replace(
+            userId,
+            ["album-b", "album-c"],
+            ["album-a", "album-b", "album-c"],
+          );
+        }
+        await store.replace(userId, albumIds, expectedAlbumIds);
+      },
+    };
+
+    await unrank(racingStore, "user-1", "album-b");
+
+    expect(await loadRanking(store, "user-1")).toEqual([
+      { albumId: "album-c", position: 1 },
+    ]);
+    expect(replaceAttempts).toBe(2);
   });
 
   test("Unrank removes the Release and remaining Releases close ranks", async () => {
@@ -180,7 +213,15 @@ function memoryRankingStore(
         position: index + 1,
       }));
     },
-    async replace(userId, albumIds) {
+    async replace(userId, albumIds, expectedAlbumIds) {
+      const current = data.get(userId) ?? [];
+      if (
+        expectedAlbumIds &&
+        (current.length !== expectedAlbumIds.length ||
+          current.some((albumId, index) => albumId !== expectedAlbumIds[index]))
+      ) {
+        throw new RankingConflictError();
+      }
       data.set(userId, [...albumIds]);
     },
   };

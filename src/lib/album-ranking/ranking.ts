@@ -2,15 +2,27 @@ import type { Album } from "@/lib/random-album/album";
 import type { AlbumType } from "@/lib/random-album/album-types";
 
 export const RANKED_PAGE_SIZE = 20;
+const UNRANK_REPLACE_ATTEMPTS = 5;
 
 export type RankingEntry = {
   albumId: string;
   position: number;
 };
 
+export class RankingConflictError extends Error {
+  constructor() {
+    super("Ranking changed.");
+    this.name = "RankingConflictError";
+  }
+}
+
 export type RankingStore = {
   load(userId: string): Promise<RankingEntry[]>;
-  replace(userId: string, albumIds: string[]): Promise<void>;
+  replace(
+    userId: string,
+    albumIds: string[],
+    expectedAlbumIds: string[],
+  ): Promise<void>;
 };
 
 export type SpotifyRankingSource = {
@@ -59,12 +71,30 @@ export async function unrank(
   userId: string,
   albumId: string,
 ): Promise<RankingEntry[]> {
-  const remaining = (await loadRanking(store, userId))
-    .filter((entry) => entry.albumId !== albumId)
-    .map((entry) => entry.albumId);
+  for (let attempt = 1; attempt <= UNRANK_REPLACE_ATTEMPTS; attempt++) {
+    const current = await loadRanking(store, userId);
+    const remaining = current
+      .filter((entry) => entry.albumId !== albumId)
+      .map((entry) => entry.albumId);
 
-  await store.replace(userId, remaining);
-  return loadRanking(store, userId);
+    try {
+      await store.replace(
+        userId,
+        remaining,
+        current.map((entry) => entry.albumId),
+      );
+      return loadRanking(store, userId);
+    } catch (error) {
+      if (
+        !(error instanceof RankingConflictError) ||
+        attempt === UNRANK_REPLACE_ATTEMPTS
+      ) {
+        throw error;
+      }
+    }
+  }
+
+  throw new RankingConflictError();
 }
 
 export async function rankedPage(

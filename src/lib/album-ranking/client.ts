@@ -41,7 +41,7 @@ async function rankingRequest(
     const body: unknown = await send();
     return rankedPageResponseSchema.parse(body);
   } catch (error) {
-    throw await rankingFailure(error);
+    throw rankingFailure(error);
   }
 }
 
@@ -49,17 +49,17 @@ async function rankingMutation(send: () => Promise<unknown>): Promise<void> {
   try {
     await send();
   } catch (error) {
-    throw await rankingFailure(error);
+    throw rankingFailure(error);
   }
 }
 
-async function rankingFailure(error: unknown): Promise<unknown> {
+function rankingFailure(error: unknown): unknown {
   if (error instanceof HTTPError) {
     if (error.response.status === 401) {
       return new SessionDeadError();
     }
 
-    return new AlbumRankingError(await rankingErrorMessage(error));
+    return new AlbumRankingError(rankingErrorMessage(error));
   }
 
   if (error instanceof z.ZodError) {
@@ -69,10 +69,9 @@ async function rankingFailure(error: unknown): Promise<unknown> {
   return error;
 }
 
-async function rankingErrorMessage(error: HTTPError): Promise<string> {
+function rankingErrorMessage(error: HTTPError): string {
   try {
-    const payload: unknown = await error.response.json();
-    return rankingErrorSchema.parse(payload).message;
+    return rankingErrorSchema.parse(error.data).message;
   } catch {
     return "Spotify failed. Try again.";
   }
