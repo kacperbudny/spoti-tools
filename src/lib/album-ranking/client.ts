@@ -26,17 +26,11 @@ export async function fetchRankedPage(
   );
 }
 
-export async function unrankRelease(
-  albumId: string,
-  page: number,
-): Promise<RankedPageResponse> {
-  return rankingRequest(() =>
-    http
-      .post("/api/album-ranking/unrank", {
-        json: { albumId },
-        searchParams: { page },
-      })
-      .json(),
+export async function unrankRelease(albumId: string): Promise<void> {
+  await rankingMutation(() =>
+    http.post("/api/album-ranking/unrank", {
+      json: { albumId },
+    }),
   );
 }
 
@@ -47,20 +41,32 @@ async function rankingRequest(
     const body: unknown = await send();
     return rankedPageResponseSchema.parse(body);
   } catch (error) {
-    if (error instanceof HTTPError) {
-      if (error.response.status === 401) {
-        throw new SessionDeadError();
-      }
-
-      throw new AlbumRankingError(await rankingErrorMessage(error));
-    }
-
-    if (error instanceof z.ZodError) {
-      throw new AlbumRankingError("Spotify failed. Try again.");
-    }
-
-    throw error;
+    throw await rankingFailure(error);
   }
+}
+
+async function rankingMutation(send: () => Promise<unknown>): Promise<void> {
+  try {
+    await send();
+  } catch (error) {
+    throw await rankingFailure(error);
+  }
+}
+
+async function rankingFailure(error: unknown): Promise<unknown> {
+  if (error instanceof HTTPError) {
+    if (error.response.status === 401) {
+      return new SessionDeadError();
+    }
+
+    return new AlbumRankingError(await rankingErrorMessage(error));
+  }
+
+  if (error instanceof z.ZodError) {
+    return new AlbumRankingError("Spotify failed. Try again.");
+  }
+
+  return error;
 }
 
 async function rankingErrorMessage(error: HTTPError): Promise<string> {

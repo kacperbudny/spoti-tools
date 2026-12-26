@@ -94,17 +94,20 @@ describe("useAlbumRanking", () => {
     fetchRankedPage.mockRestore();
   });
 
-  test("Unrank replaces the ranked page and drops other visit pages", async () => {
+  test("Unrank reloads the ranked page and drops other visit pages", async () => {
+    let firstPageTitle = "First";
     const fetchRankedPage = spyOn(
       rankingClient,
       "fetchRankedPage",
     ).mockImplementation(async (page) =>
-      rankedPage(page, page === 1 ? "First" : "Second"),
+      rankedPage(page, page === 1 ? firstPageTitle : "Second"),
     );
     const unrankRelease = spyOn(
       rankingClient,
       "unrankRelease",
-    ).mockResolvedValue(rankedPage(1, "After unrank"));
+    ).mockImplementation(async () => {
+      firstPageTitle = "After unrank";
+    });
 
     const { result } = renderRankingHook();
 
@@ -116,7 +119,9 @@ describe("useAlbumRanking", () => {
       result.current.handlePageChange(2);
     });
     await waitFor(() => {
-      expect(result.current.rankedPage?.page).toBe(2);
+      expect(result.current.rankedPage?.slots[0]).toMatchObject({
+        title: "Second",
+      });
     });
 
     act(() => {
@@ -141,37 +146,79 @@ describe("useAlbumRanking", () => {
       result.current.handlePageChange(2);
     });
     await waitFor(() => {
-      expect(result.current.rankedPage?.page).toBe(2);
+      expect(result.current.rankedPage?.slots[0]).toMatchObject({
+        title: "Second",
+      });
     });
 
-    expect(unrankRelease).toHaveBeenCalledWith("album-1", 1);
-    expect(fetchRankedPage).toHaveBeenCalledTimes(3);
+    expect(unrankRelease).toHaveBeenCalledWith("album-1");
+    expect(fetchRankedPage).toHaveBeenCalledTimes(4);
+
+    fetchRankedPage.mockRestore();
+    unrankRelease.mockRestore();
+  });
+
+  test("a failed Unrank still reloads ranked pages so a committed removal is not left on screen", async () => {
+    let ranking = [
+      { albumId: "album-1", title: "First" },
+      { albumId: "album-2", title: "Second" },
+    ];
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockImplementation(async () => rankedPageWith(ranking));
+    const unrankRelease = spyOn(
+      rankingClient,
+      "unrankRelease",
+    ).mockImplementation(async (albumId) => {
+      ranking = ranking.filter((release) => release.albumId !== albumId);
+      throw new rankingClient.AlbumRankingError("Spotify failed. Try again.");
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.handleUnrank("album-1");
+    });
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toEqual([
+        expect.objectContaining({ albumId: "album-2", title: "Second" }),
+      ]);
+    });
+    expect(result.current.errorMessage).toBe("Spotify failed. Try again.");
 
     fetchRankedPage.mockRestore();
     unrankRelease.mockRestore();
   });
 
   test("a slower earlier Unrank does not restore a release a later Unrank already removed", async () => {
+    let ranking = [
+      { albumId: "album-1", title: "First" },
+      { albumId: "album-2", title: "Second" },
+    ];
     const fetchRankedPage = spyOn(
       rankingClient,
       "fetchRankedPage",
-    ).mockResolvedValue(
-      rankedPageWith([
-        { albumId: "album-1", title: "First" },
-        { albumId: "album-2", title: "Second" },
-      ]),
-    );
+    ).mockImplementation(async () => rankedPageWith(ranking));
 
-    const firstUnrank = deferred<RankedPageResponse>();
-    const secondUnrank = deferred<RankedPageResponse>();
+    const firstUnrank = deferred<void>();
+    const secondUnrank = deferred<void>();
     const unrankRelease = spyOn(
       rankingClient,
       "unrankRelease",
     ).mockImplementation((albumId) => {
       if (albumId === "album-1") {
-        return firstUnrank.promise;
+        return firstUnrank.promise.then(() => {
+          ranking = ranking.filter((release) => release.albumId !== albumId);
+        });
       }
-      return secondUnrank.promise;
+      return secondUnrank.promise.then(() => {
+        ranking = ranking.filter((release) => release.albumId !== albumId);
+      });
     });
 
     const { result } = renderRankingHook();
@@ -188,7 +235,7 @@ describe("useAlbumRanking", () => {
     });
 
     await waitFor(() => {
-      expect(unrankRelease).toHaveBeenCalledWith("album-1", 1);
+      expect(unrankRelease).toHaveBeenCalledWith("album-1");
     });
     await act(async () => {
       await Promise.resolve();
@@ -196,24 +243,20 @@ describe("useAlbumRanking", () => {
     });
 
     if (unrankRelease.mock.calls.some(([albumId]) => albumId === "album-2")) {
-      secondUnrank.resolve(rankedPageWith([]));
+      secondUnrank.resolve();
       await waitFor(() => {
         expect(result.current.rankedPage?.slots).toEqual([]);
       });
-      firstUnrank.resolve(
-        rankedPageWith([{ albumId: "album-2", title: "Second" }]),
-      );
+      firstUnrank.resolve();
       await act(async () => {
         await Promise.resolve();
       });
     } else {
-      firstUnrank.resolve(
-        rankedPageWith([{ albumId: "album-2", title: "Second" }]),
-      );
+      firstUnrank.resolve();
       await waitFor(() => {
-        expect(unrankRelease).toHaveBeenCalledWith("album-2", 1);
+        expect(unrankRelease).toHaveBeenCalledWith("album-2");
       });
-      secondUnrank.resolve(rankedPageWith([]));
+      secondUnrank.resolve();
       await waitFor(() => {
         expect(result.current.rankedPage?.slots).toEqual([]);
       });

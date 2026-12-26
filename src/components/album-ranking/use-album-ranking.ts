@@ -27,12 +27,14 @@ export function useAlbumRanking() {
   });
 
   const unrankMutation = useMutation({
-    mutationFn: (albumId: string) => unrankRelease(albumId, page),
+    mutationFn: (albumId: string) => unrankRelease(albumId),
     scope: UNRANK_MUTATION_SCOPE,
-    onSuccess: (loaded) => {
-      dropOtherRankedPages(queryClient, loaded.page);
-      queryClient.setQueryData(rankedPageQueryKey(loaded.page), loaded);
-      setPage(loaded.page);
+    onSettled: async (_data, error) => {
+      if (error instanceof SessionDeadError) {
+        return;
+      }
+
+      await queryClient.resetQueries({ queryKey: RANKED_PAGE_QUERY_PREFIX });
     },
   });
 
@@ -77,19 +79,6 @@ export function useAlbumRanking() {
 
 function rankedPageQueryKey(page: number) {
   return [...RANKED_PAGE_QUERY_PREFIX, page] as const;
-}
-
-function dropOtherRankedPages(
-  queryClient: ReturnType<typeof useQueryClient>,
-  keepPage: number,
-) {
-  for (const query of queryClient.getQueryCache().findAll({
-    queryKey: RANKED_PAGE_QUERY_PREFIX,
-  })) {
-    if (query.queryKey[2] !== keepPage) {
-      queryClient.removeQueries({ queryKey: query.queryKey, exact: true });
-    }
-  }
 }
 
 function rankingErrorMessage(error: unknown): string | null {
