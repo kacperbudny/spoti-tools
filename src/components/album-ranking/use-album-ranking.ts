@@ -67,6 +67,7 @@ export function useAlbumRanking() {
         return;
       }
 
+      unrankedWalkIdRef.current += 1;
       rankingIdsRef.current = null;
       setUnrankedPages([]);
       setUnrankedPageIndex(0);
@@ -280,7 +281,11 @@ async function loadUnrankedDisplayPage({
   setUnrankedError(null);
 
   try {
-    const rankingIds = await loadVisitRankingIds(rankingIdsRef);
+    const rankingIds = await loadVisitRankingIds(
+      rankingIdsRef,
+      walkIdRef,
+      walkId,
+    );
     const nextPage = await unrankedPage(
       rankingIdsStore(rankingIds),
       visitLibrarySource(),
@@ -336,15 +341,21 @@ async function loadUnrankedDisplayPage({
   }
 }
 
-async function loadVisitRankingIds(rankingIdsRef: {
-  current: string[] | null;
-}) {
+async function loadVisitRankingIds(
+  rankingIdsRef: {
+    current: string[] | null;
+  },
+  walkIdRef: { current: number },
+  walkId: number,
+) {
   if (rankingIdsRef.current) {
     return rankingIdsRef.current;
   }
 
   const ranking = await fetchRankingIds();
-  rankingIdsRef.current = ranking.albumIds;
+  if (walkIdRef.current === walkId) {
+    rankingIdsRef.current = ranking.albumIds;
+  }
   return ranking.albumIds;
 }
 

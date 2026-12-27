@@ -578,6 +578,93 @@ describe("useAlbumRanking", () => {
     fetchRankingIds.mockRestore();
     fetchLibraryPage.mockRestore();
   });
+
+  test("unranking while an Unranked load is in flight still shows the album after returning to Unranked", async () => {
+    let rankingIds = ["album-1"];
+    const firstIds = deferred<{ albumIds: string[] }>();
+    const firstLibrary = deferred<LibraryAlbumsPage>();
+    let idsCalls = 0;
+    let libraryCalls = 0;
+
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockImplementation(async () =>
+      rankingIds.length === 0
+        ? { page: 1, pageCount: 0, total: 0, slots: [] }
+        : rankedPage(1, "First"),
+    );
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockImplementation(async () => {
+      idsCalls += 1;
+      if (idsCalls === 1) {
+        return firstIds.promise;
+      }
+      return { albumIds: rankingIds };
+    });
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockImplementation(async () => {
+      libraryCalls += 1;
+      if (libraryCalls === 1) {
+        return firstLibrary.promise;
+      }
+      return libraryPage([visitAlbum("album-1", "First")]);
+    });
+    const unrankRelease = spyOn(
+      rankingClient,
+      "unrankRelease",
+    ).mockImplementation(async () => {
+      rankingIds = [];
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(fetchRankingIds).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      result.current.handleViewChange("ranked");
+    });
+    act(() => {
+      result.current.handleUnrank("album-1");
+    });
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toEqual([]);
+    });
+
+    firstIds.resolve({ albumIds: ["album-1"] });
+    firstLibrary.resolve(libraryPage([visitAlbum("album-1", "First")]));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(
+        result.current.unrankedPage?.albums.map((album) => album.id),
+      ).toEqual(["album-1"]);
+    });
+
+    fetchRankedPage.mockRestore();
+    fetchRankingIds.mockRestore();
+    fetchLibraryPage.mockRestore();
+    unrankRelease.mockRestore();
+  });
 });
 
 function renderRankingHook(queryClient = rankingQueryClient()) {
