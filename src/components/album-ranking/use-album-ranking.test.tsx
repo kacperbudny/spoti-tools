@@ -744,6 +744,178 @@ describe("useAlbumRanking", () => {
     fetchLibraryPage.mockRestore();
     unrankRelease.mockRestore();
   });
+
+  test("Unrank updates the ranked page before the write finishes", async () => {
+    let ranking = [
+      { albumId: "album-1", title: "First" },
+      { albumId: "album-2", title: "Second" },
+    ];
+    const pending = deferred<void>();
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockImplementation(async () => rankedPageWith(ranking));
+    const unrankRelease = spyOn(
+      rankingClient,
+      "unrankRelease",
+    ).mockImplementation(async (albumId) => {
+      await pending.promise;
+      ranking = ranking.filter((release) => release.albumId !== albumId);
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.handleUnrank("album-1");
+    });
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toEqual([
+        expect.objectContaining({ albumId: "album-2", rank: 1 }),
+      ]);
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    pending.resolve();
+    await waitFor(() => {
+      expect(unrankRelease).toHaveBeenCalledWith("album-1");
+    });
+
+    fetchRankedPage.mockRestore();
+    unrankRelease.mockRestore();
+  });
+
+  test("Place reorders the ranked page before the write finishes", async () => {
+    let ranking = [
+      { albumId: "album-1", title: "First" },
+      { albumId: "album-2", title: "Second" },
+    ];
+    const pending = deferred<void>();
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockImplementation(async () => rankedPageWith(ranking));
+    const placeRelease = spyOn(
+      rankingClient,
+      "placeRelease",
+    ).mockImplementation(async (albumId, position) => {
+      await pending.promise;
+      ranking = ranking.filter((release) => release.albumId !== albumId);
+      ranking.splice(position - 1, 0, {
+        albumId,
+        title: albumId === "album-1" ? "First" : "Second",
+      });
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toHaveLength(2);
+    });
+
+    const firstSlot = result.current.rankedPage?.slots[0];
+    if (!firstSlot) {
+      throw new Error("Expected a ranked release to hold.");
+    }
+    act(() => {
+      result.current.handleHoldRanked(firstSlot);
+    });
+    act(() => {
+      result.current.handlePlaceHere(2);
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.rankedPage?.slots.map((slot) => slot.albumId),
+      ).toEqual(["album-2", "album-1"]);
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    pending.resolve();
+    await waitFor(() => {
+      expect(placeRelease).toHaveBeenCalledWith("album-1", 2);
+    });
+
+    fetchRankedPage.mockRestore();
+    placeRelease.mockRestore();
+  });
+
+  test("dragging a ranked row reorders the list before drop", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(
+      rankedPageWith([
+        { albumId: "album-1", title: "First" },
+        { albumId: "album-2", title: "Second" },
+      ]),
+    );
+    const placeRelease = spyOn(rankingClient, "placeRelease").mockResolvedValue(
+      undefined,
+    );
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.handleDragStart("album-1");
+    });
+    act(() => {
+      result.current.handleDragOverSlot(1);
+    });
+
+    expect(
+      result.current.rankedPage?.slots.map((slot) => slot.albumId),
+    ).toEqual(["album-2", "album-1"]);
+    expect(placeRelease).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.handleDropReorder();
+    });
+    await waitFor(() => {
+      expect(placeRelease).toHaveBeenCalledWith("album-1", 2);
+    });
+
+    fetchRankedPage.mockRestore();
+    placeRelease.mockRestore();
+  });
+
+  test("Place here hides gaps that would leave the held Release in place", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(
+      rankedPageWith([
+        { albumId: "album-1", title: "First" },
+        { albumId: "album-2", title: "Second" },
+      ]),
+    );
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.slots).toHaveLength(2);
+    });
+
+    const firstSlot = result.current.rankedPage?.slots[0];
+    if (!firstSlot) {
+      throw new Error("Expected a ranked release to hold.");
+    }
+    act(() => {
+      result.current.handleHoldRanked(firstSlot);
+    });
+
+    expect(result.current.placeHereGaps).toEqual([2]);
+
+    fetchRankedPage.mockRestore();
+  });
 });
 
 function renderRankingHook(queryClient = rankingQueryClient()) {
