@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AlbumRankingError, fetchRankingIds } from "@/lib/album-ranking/client";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
@@ -34,23 +34,29 @@ export function useRandomAlbum() {
     total: number;
   } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const drawAttemptRef = useRef(0);
 
   const libraryMutation = useMutation<LoadedDraw, Error, DrawRequest>({
     mutationFn: async () => {
+      const attempt = drawAttemptRef.current;
       const [library, ranking] = await Promise.all([
         fetchSpotifyLibrary((loaded, total) => {
-          setProgress({ loaded, total });
+          if (drawAttemptRef.current === attempt) {
+            setProgress({ loaded, total });
+          }
         }),
         fetchRankingIds(),
       ]);
       return { library, rankingIds: ranking.albumIds };
     },
     onMutate: () => {
+      drawAttemptRef.current += 1;
       setProgress(null);
       setCurrentPick(null);
       setFormError(null);
     },
     onSuccess: (loaded, request) => {
+      drawAttemptRef.current += 1;
       setProgress(null);
 
       if (loaded.library.length === 0) {
@@ -62,6 +68,7 @@ export function useRandomAlbum() {
       applyPick(loaded.library, loaded.rankingIds, request.types, request.mode);
     },
     onError: (error) => {
+      drawAttemptRef.current += 1;
       setProgress(null);
 
       if (error instanceof SessionDeadError) {
