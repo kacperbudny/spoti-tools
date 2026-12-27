@@ -161,14 +161,22 @@ export function AlbumRankingStage() {
         ) : null}
       </header>
 
-      <ReleaseHolder
-        holder={holder}
-        draggingId={draggingId}
-        onClear={handleClearHolder}
-        onDropOnHolder={handleDropOnHolder}
-        onDragStart={startDrag}
-        onDragEnd={endDrag}
-      />
+      <div
+        className={cn(
+          holder
+            ? "sticky -top-8 z-10 -mx-8 -mt-8 bg-background px-8 pt-8 pb-3 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-12 after:bg-linear-to-b after:from-background after:to-transparent"
+            : null,
+        )}
+      >
+        <ReleaseHolder
+          holder={holder}
+          draggingId={draggingId}
+          onClear={handleClearHolder}
+          onDropOnHolder={handleDropOnHolder}
+          onDragStart={startDrag}
+          onDragEnd={endDrag}
+        />
+      </div>
 
       {isLoading ? (
         <div className="flex flex-col gap-3" aria-busy="true">
@@ -308,7 +316,7 @@ function ReleaseHolder({
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Rank an album, then drop it into the ranking.
+          Put the album you want to rank here, then drop it into the ranking.
         </p>
       )}
     </Card>
@@ -434,7 +442,10 @@ function RankedView({
       ) : null}
 
       {!isLoading && rankedPage && rankedPage.pageCount > 1 ? (
-        <nav aria-label="Ranking pages" className="flex flex-wrap gap-2">
+        <nav
+          aria-label="Ranking pages"
+          className="flex flex-wrap justify-center gap-2"
+        >
           {Array.from({ length: rankedPage.pageCount }, (_, index) => {
             const pageNumber = index + 1;
             const isCurrent = pageNumber === rankedPage.page;
