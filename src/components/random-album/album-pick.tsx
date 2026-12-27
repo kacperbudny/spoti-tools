@@ -1,4 +1,6 @@
+import { ListOrdered } from "lucide-react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Album } from "@/lib/random-album/album";
 import { cn } from "@/lib/utils";
@@ -18,16 +20,19 @@ export function AlbumPick({ album, rankedPlace }: AlbumPickProps) {
           alt={`${album.title} cover art`}
         />
       ) : null}
-      <div className="flex flex-col gap-1">
-        <h2 className="font-heading text-2xl font-medium tracking-tight">
-          {album.title}
-        </h2>
-        <p className="text-muted-foreground">{album.artists.join(", ")}</p>
+      <div className="flex flex-col gap-2">
         {rankedPlace ? (
-          <p className="text-sm text-muted-foreground">
+          <Badge variant="outline" className="h-7 gap-1.5 px-2.5 text-sm">
+            <ListOrdered data-icon="inline-start" aria-hidden />
             Ranked, place {rankedPlace}
-          </p>
+          </Badge>
         ) : null}
+        <div className="flex flex-col gap-1">
+          <h2 className="font-heading text-2xl font-medium tracking-tight">
+            {album.title}
+          </h2>
+          <p className="text-muted-foreground">{album.artists.join(", ")}</p>
+        </div>
       </div>
     </div>
   );

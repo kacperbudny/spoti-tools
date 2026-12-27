@@ -106,6 +106,7 @@ describe("RandomAlbumStage", () => {
     render(<RandomAlbumStage />);
 
     expect(screen.getByText("Ranked, place 3")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Night Drive" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Re-shuffle" })).toBeTruthy();
   });
 
