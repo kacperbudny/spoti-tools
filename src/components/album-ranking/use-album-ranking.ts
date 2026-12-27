@@ -46,6 +46,7 @@ export function useAlbumRanking() {
   const [unrankedPageIndex, setUnrankedPageIndex] = useState(0);
   const [unrankedError, setUnrankedError] = useState<unknown>(null);
   const [isUnrankedLoading, setIsUnrankedLoading] = useState(false);
+  const [unrankedLoadGeneration, setUnrankedLoadGeneration] = useState(0);
   const libraryCacheRef = useRef<LibraryPageCache>(createLibraryPageCache());
   const rankingIdsRef = useRef<string[] | null>(null);
   const unrankedWalkIdRef = useRef(0);
@@ -71,6 +72,7 @@ export function useAlbumRanking() {
       rankingIdsRef.current = null;
       setUnrankedPages([]);
       setUnrankedPageIndex(0);
+      setUnrankedLoadGeneration((generation) => generation + 1);
       await queryClient.resetQueries({ queryKey: RANKED_PAGE_QUERY_PREFIX });
     },
   });
@@ -114,6 +116,9 @@ export function useAlbumRanking() {
     }
   }, [router, sessionDead]);
 
+  // Generation is a restart token: Unrank can invalidate an in-flight walk
+  // while pages are still empty, so length alone would not re-run this effect.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unrankedLoadGeneration restarts the walk
   useEffect(() => {
     if (view !== "unranked") {
       return;
@@ -140,7 +145,13 @@ export function useAlbumRanking() {
       setUnrankedPages,
       setUnrankedPageIndex,
     });
-  }, [view, unrankedPages.length, unrankedSelection, unrankedError]);
+  }, [
+    view,
+    unrankedPages.length,
+    unrankedSelection,
+    unrankedError,
+    unrankedLoadGeneration,
+  ]);
 
   const currentUnrankedPage = unrankedPages[unrankedPageIndex] ?? null;
   const canLoadMoreUnranked =
