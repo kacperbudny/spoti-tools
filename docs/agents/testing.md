@@ -1,14 +1,16 @@
 # Tests (Bun)
 
-Run the suite with `bun test` (see `package.json`). Preloads: `happydom.ts`, `src/test/next-link.ts` (`bunfig.toml`).
+Run the suite with `bun run test` (see `package.json`). That command passes `--isolate`, so each file gets a fresh module map. Preloads: `happydom.ts`, `src/test/next-link.ts` (`bunfig.toml`).
 
-## Module mocks are process-global
+## Module mocks stay inside one file
 
-`bun test` runs files in **one process** unless you split invocations. `mock.module()` replaces a module in the **global module map for the entire run**.
+`bun run test` uses `--isolate`. A `mock.module()` in one file does not reach the next file. Bare `bun test` does not isolate, and file discovery order then decides which file sees the mock.
 
-- **`mock.restore()` does not undo `mock.module()`** ([Bun mocks](https://bun.sh/docs/test/mocks)). `afterAll` / `afterEach` cleanup fixes `spyOn` and `mock()`; it does **not** reliably reset module overrides for other files.
-- **Static imports bind at file load time.** If file A mocks `@/lib/foo` and file B is evaluated later, B’s `import { x } from "@/lib/foo"` may see the mock forever in that run. **File discovery order can make CI flaky** — do not depend on order.
-- **Top level vs `describe`:** both register a global override; `describe` only changes *when* it runs, not *scope*.
+Inside one file, `mock.module()` still replaces that module for the rest of the file.
+
+- **`mock.restore()` does not undo `mock.module()`** ([Bun mocks](https://bun.sh/docs/test/mocks)). `afterAll` / `afterEach` cleanup fixes `spyOn` and `mock()`; it does **not** reliably reset module overrides.
+- **Static imports bind at file load time.**
+- **Top level vs `describe`:** both register an override for that file; `describe` only changes *when* it runs, not *scope*.
 
 ## Where to mock
 
@@ -16,12 +18,12 @@ Run the suite with `bun test` (see `package.json`). Preloads: `happydom.ts`, `sr
 |-------------|----------|
 | **Component hook or UI boundary** (`useInstallAffordance`, etc.) | Component tests need controlled behavior without touching shared lib modules. |
 | **`@/lib/...` in unit tests** | Prefer real implementations; use `spyOn` on instances when you must stub I/O. |
-| **`mock.module("@/lib/...")` from component tests** | **Avoid** — leaks into other files’ imports of the same path. |
+| **`mock.module("@/lib/...")` from component tests** | **Avoid** — later tests in that file, and a bare `bun test` run, still import the mock. |
 
 Example: `src/test/mock-install-affordance.ts` mocks `@/components/app/use-install-affordance` so Install UI tests stay visible without mocking `@/lib/install/install-action`.
 
 Shared Next.js shims belong in preload (e.g. `src/test/next-link.ts`), not duplicated per file.
 
-## Stronger isolation (optional)
+## Stronger isolation
 
-If a test must override a module other suites import, run it in a **separate process**, e.g. `bun test src/lib && bun test src/components`, instead of relying on teardown hooks.
+`--isolate` is already on in `bun run test`. Do not drop it to speed up a local run; a later file can then import a hook or client that an earlier file mocked.

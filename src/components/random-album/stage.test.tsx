@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { Album } from "@/lib/random-album/album";
 import { DEFAULT_ALBUM_TYPE_SELECTION } from "@/lib/random-album/album-types";
+import type { DrawMode } from "@/lib/random-album/pick-random-album";
 
 let stage = idleStage();
 
@@ -21,6 +22,12 @@ describe("RandomAlbumStage", () => {
     render(<RandomAlbumStage />);
 
     expect(screen.getByRole("heading", { name: "Random album" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ranked" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unranked" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(screen.getByRole("switch", { name: "Album" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Single/EP" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Compilation" })).toBeTruthy();
@@ -37,6 +44,7 @@ describe("RandomAlbumStage", () => {
     ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Night Drive" })).toBeTruthy();
     expect(screen.getByText("Neon Roads")).toBeTruthy();
+    expect(screen.queryByText(/Ranked, place/)).toBeNull();
     expect(
       screen
         .getByRole("link", { name: "Listen on Spotify" })
@@ -89,6 +97,49 @@ describe("RandomAlbumStage", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "Select at least one album type.",
     );
+    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Re-shuffle" })).toBeNull();
+  });
+
+  test("Ranked Pick shows that it is Ranked and its place", () => {
+    stage = idleStage({ currentPick: nightDrive, rankedPlace: 3 });
+    render(<RandomAlbumStage />);
+
+    expect(screen.getByText("Ranked, place 3")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Night Drive" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Re-shuffle" })).toBeTruthy();
+  });
+
+  test("changing ranking mode asks the stage to keep the current Pick", () => {
+    const handleModeChange = mock(() => {});
+    stage = idleStage({
+      currentPick: nightDrive,
+      handleModeChange,
+    });
+    render(<RandomAlbumStage />);
+
+    screen.getByRole("button", { name: "Ranked" }).click();
+    expect(handleModeChange).toHaveBeenCalledTimes(1);
+    expect(handleModeChange).toHaveBeenCalledWith("ranked");
+    expect(screen.getByRole("heading", { name: "Night Drive" })).toBeTruthy();
+  });
+
+  test("Ranked mode with no match keeps Start and the chosen mode", () => {
+    stage = idleStage({
+      mode: "ranked",
+      errorMessage:
+        "Nothing in the library matches these types. Turn on another type or try again.",
+    });
+    render(<RandomAlbumStage />);
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Nothing in the library matches these types. Turn on another type or try again.",
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Ranked" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Re-shuffle" })).toBeNull();
   });
@@ -154,11 +205,14 @@ function idleStage(overrides: Partial<ReturnType<typeof defaultStage>> = {}) {
 function defaultStage() {
   return {
     selection: DEFAULT_ALBUM_TYPE_SELECTION,
+    mode: "all" as DrawMode,
     currentPick: null as Album | null,
+    rankedPlace: null as number | null,
     progress: null as { loaded: number; total: number } | null,
     errorMessage: null as string | null,
     isLoading: false,
     handleToggle: mock(() => {}),
+    handleModeChange: mock(() => {}),
     handleDraw: mock(() => {}),
   };
 }
