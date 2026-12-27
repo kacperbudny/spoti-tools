@@ -8,16 +8,23 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ALBUM_TYPE_LABELS, ALBUM_TYPES } from "@/lib/random-album/album-types";
+import {
+  DRAW_MODES,
+  type DrawMode,
+} from "@/lib/random-album/pick-random-album";
 import { cn } from "@/lib/utils";
 
 export function RandomAlbumStage() {
   const {
     selection,
+    mode,
     currentPick,
+    rankedPlace,
     progress,
     errorMessage,
     isLoading,
     handleToggle,
+    handleModeChange,
     handleDraw,
   } = useRandomAlbum();
 
@@ -33,6 +40,21 @@ export function RandomAlbumStage() {
           </span>
           Random album
         </h1>
+        <fieldset className="flex flex-wrap gap-2" disabled={isLoading}>
+          <legend className="sr-only">ranking mode</legend>
+          {DRAW_MODES.map((drawMode) => (
+            <Button
+              key={drawMode}
+              type="button"
+              variant={mode === drawMode ? "default" : "outline"}
+              size="sm"
+              aria-pressed={mode === drawMode}
+              onClick={() => handleModeChange(drawMode)}
+            >
+              {DRAW_MODE_LABELS[drawMode]}
+            </Button>
+          ))}
+        </fieldset>
         <fieldset
           className="grid w-full grid-cols-3 gap-2 md:flex md:w-auto md:flex-wrap"
           disabled={isLoading}
@@ -89,7 +111,7 @@ export function RandomAlbumStage() {
 
       {currentPick ? (
         <div className="flex flex-col gap-6">
-          <AlbumPick album={currentPick} />
+          <AlbumPick album={currentPick} rankedPlace={rankedPlace} />
           <div className="flex flex-col gap-2">
             <a
               href={currentPick.listenUrl}
@@ -126,6 +148,12 @@ export function RandomAlbumStage() {
     </section>
   );
 }
+
+const DRAW_MODE_LABELS: Record<DrawMode, string> = {
+  all: "All",
+  ranked: "Ranked",
+  unranked: "Unranked",
+};
 
 function libraryLoadPercent(progress: { loaded: number; total: number }) {
   if (progress.total === 0) {

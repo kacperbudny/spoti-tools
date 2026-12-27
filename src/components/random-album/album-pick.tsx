@@ -5,9 +5,10 @@ import { cn } from "@/lib/utils";
 
 type AlbumPickProps = {
   album: Album;
+  rankedPlace: number | null;
 };
 
-export function AlbumPick({ album }: AlbumPickProps) {
+export function AlbumPick({ album, rankedPlace }: AlbumPickProps) {
   return (
     <div className="flex flex-col gap-4">
       {album.coverUrl ? (
@@ -22,6 +23,11 @@ export function AlbumPick({ album }: AlbumPickProps) {
           {album.title}
         </h2>
         <p className="text-muted-foreground">{album.artists.join(", ")}</p>
+        {rankedPlace ? (
+          <p className="text-sm text-muted-foreground">
+            Ranked, place {rankedPlace}
+          </p>
+        ) : null}
       </div>
     </div>
   );

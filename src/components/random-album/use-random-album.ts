@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { AlbumRankingError, fetchRankingIds } from "@/lib/album-ranking/client";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
 import {
@@ -16,13 +17,17 @@ import {
   fetchSpotifyLibrary,
   LibraryLoadError,
 } from "@/lib/random-album/client";
-import { pickRandomAlbum } from "@/lib/random-album/pick-random-album";
+import {
+  type DrawMode,
+  pickRandomAlbum,
+} from "@/lib/random-album/pick-random-album";
 
 export function useRandomAlbum() {
   const router = useRouter();
   const [selection, setSelection] = useState<AlbumTypeSelection>(
     DEFAULT_ALBUM_TYPE_SELECTION,
   );
+  const [mode, setMode] = useState<DrawMode>("all");
   const [currentPick, setCurrentPick] = useState<Album | null>(null);
   const [progress, setProgress] = useState<{
     loaded: number;
@@ -30,26 +35,31 @@ export function useRandomAlbum() {
   } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const libraryMutation = useMutation<Album[], Error, AlbumTypeSelection>({
-    mutationFn: () =>
-      fetchSpotifyLibrary((loaded, total) => {
-        setProgress({ loaded, total });
-      }),
+  const libraryMutation = useMutation<LoadedDraw, Error, DrawRequest>({
+    mutationFn: async () => {
+      const [library, ranking] = await Promise.all([
+        fetchSpotifyLibrary((loaded, total) => {
+          setProgress({ loaded, total });
+        }),
+        fetchRankingIds(),
+      ]);
+      return { library, rankingIds: ranking.albumIds };
+    },
     onMutate: () => {
       setProgress(null);
       setCurrentPick(null);
       setFormError(null);
     },
-    onSuccess: (loadedLibrary, types) => {
+    onSuccess: (loaded, request) => {
       setProgress(null);
 
-      if (loadedLibrary.length === 0) {
+      if (loaded.library.length === 0) {
         setCurrentPick(null);
         setFormError(EMPTY_LIBRARY_MESSAGE);
         return;
       }
 
-      applyPick(loadedLibrary, types);
+      applyPick(loaded.library, loaded.rankingIds, request.types, request.mode);
     },
     onError: (error) => {
       setProgress(null);
@@ -59,19 +69,28 @@ export function useRandomAlbum() {
         return;
       }
 
-      setFormError(getLibraryError(error));
+      setFormError(getDrawError(error));
     },
   });
 
-  const library = libraryMutation.data ?? null;
-  const libraryError = getLibraryError(libraryMutation.error);
+  const loaded = libraryMutation.data ?? null;
+  const library = loaded?.library ?? null;
+  const rankingIds = loaded?.rankingIds ?? null;
+  const libraryError = getDrawError(libraryMutation.error);
+  const rankedPlace =
+    currentPick && rankingIds ? rankingPlace(currentPick.id, rankingIds) : null;
 
-  function applyPick(source: Album[], types: AlbumTypeSelection) {
-    const nextPick = pickRandomAlbum(source, types);
+  function applyPick(
+    source: Album[],
+    sourceRankingIds: readonly string[],
+    types: AlbumTypeSelection,
+    drawMode: DrawMode,
+  ) {
+    const nextPick = pickRandomAlbum(source, types, sourceRankingIds, drawMode);
 
     if (!nextPick) {
       setCurrentPick(null);
-      setFormError(NO_MATCHING_TYPES_MESSAGE);
+      setFormError(noMatchMessage(drawMode));
       return;
     }
 
@@ -89,27 +108,35 @@ export function useRandomAlbum() {
     });
   }
 
+  function handleModeChange(nextMode: DrawMode) {
+    setMode(nextMode);
+    setFormError(null);
+  }
+
   function handleDraw() {
     if (!hasSelectedAlbumType(selection)) {
       setFormError("Select at least one album type.");
       return;
     }
 
-    if (library && library.length > 0) {
-      applyPick(library, selection);
+    if (library && library.length > 0 && rankingIds) {
+      applyPick(library, rankingIds, selection, mode);
       return;
     }
 
-    libraryMutation.mutate(selection);
+    libraryMutation.mutate({ types: selection, mode });
   }
 
   return {
     selection,
+    mode,
     currentPick,
+    rankedPlace,
     progress,
     errorMessage: formError ?? libraryError,
     isLoading: libraryMutation.isPending,
     handleToggle,
+    handleModeChange,
     handleDraw,
   };
 }
@@ -120,8 +147,26 @@ const EMPTY_LIBRARY_MESSAGE =
 const NO_MATCHING_TYPES_MESSAGE =
   "Nothing in the library matches these types. Turn on another type or try again.";
 
-function getLibraryError(error: unknown): string | null {
-  if (error instanceof LibraryLoadError) {
+const NO_MATCHING_RANKED_MESSAGE =
+  "No ranked albums match these types. Try another mode or type.";
+
+const NO_MATCHING_UNRANKED_MESSAGE =
+  "No unranked albums match these types. Try another mode or type.";
+
+function noMatchMessage(mode: DrawMode): string {
+  if (mode === "ranked") {
+    return NO_MATCHING_RANKED_MESSAGE;
+  }
+
+  if (mode === "unranked") {
+    return NO_MATCHING_UNRANKED_MESSAGE;
+  }
+
+  return NO_MATCHING_TYPES_MESSAGE;
+}
+
+function getDrawError(error: unknown): string | null {
+  if (error instanceof LibraryLoadError || error instanceof AlbumRankingError) {
     return error.message;
   }
 
@@ -131,3 +176,21 @@ function getLibraryError(error: unknown): string | null {
 
   return null;
 }
+
+function rankingPlace(
+  albumId: string,
+  rankingIds: readonly string[],
+): number | null {
+  const index = rankingIds.indexOf(albumId);
+  return index === -1 ? null : index + 1;
+}
+
+type LoadedDraw = {
+  library: Album[];
+  rankingIds: string[];
+};
+
+type DrawRequest = {
+  types: AlbumTypeSelection;
+  mode: DrawMode;
+};

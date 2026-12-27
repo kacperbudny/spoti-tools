@@ -110,4 +110,141 @@ describe("pickRandomAlbum", () => {
     const secondDraw = pickRandomAlbum(library, singlesOnly);
     expect(secondDraw?.type).toBe("single");
   });
+
+  test("Ranked mode returns the only Ranked Album of the selected types", () => {
+    expect(
+      pickRandomAlbum(library, DEFAULT_ALBUM_TYPE_SELECTION, ["2"], "ranked"),
+    ).toEqual(library[1]);
+  });
+
+  test("Ranked mode returns a Ranked Album when several Ranked Albums match", () => {
+    for (let i = 0; i < 20; i++) {
+      const result = pickRandomAlbum(
+        library,
+        DEFAULT_ALBUM_TYPE_SELECTION,
+        ["1", "3"],
+        "ranked",
+      );
+      expect(result).not.toBeNull();
+      if (!result) throw new Error("expected a pick");
+      expect(["1", "3"]).toContain(result.id);
+    }
+  });
+
+  test("Ranked mode returns null when no Ranked Album matches the selected types", () => {
+    expect(
+      pickRandomAlbum(
+        library,
+        { album: true, single: false, compilation: false },
+        ["2", "3"],
+        "ranked",
+      ),
+    ).toBeNull();
+  });
+
+  test("Unranked mode returns the only Unranked Album of the selected types", () => {
+    expect(
+      pickRandomAlbum(
+        library,
+        DEFAULT_ALBUM_TYPE_SELECTION,
+        ["1", "2"],
+        "unranked",
+      ),
+    ).toEqual(library[2]);
+  });
+
+  test("Unranked mode returns an Unranked Album when several Unranked Albums match", () => {
+    for (let i = 0; i < 20; i++) {
+      const result = pickRandomAlbum(
+        library,
+        DEFAULT_ALBUM_TYPE_SELECTION,
+        ["1"],
+        "unranked",
+      );
+      expect(result).not.toBeNull();
+      if (!result) throw new Error("expected a pick");
+      expect(["2", "3"]).toContain(result.id);
+    }
+  });
+
+  test("Unranked mode returns null when every matching Album is Ranked", () => {
+    expect(
+      pickRandomAlbum(
+        library,
+        DEFAULT_ALBUM_TYPE_SELECTION,
+        ["1", "2", "3"],
+        "unranked",
+      ),
+    ).toBeNull();
+  });
+
+  test("All mode draws from Ranked and Unranked Albums of the selected types", () => {
+    const seen = new Set<string>();
+
+    for (let i = 0; i < 40; i++) {
+      const result = pickRandomAlbum(
+        library,
+        DEFAULT_ALBUM_TYPE_SELECTION,
+        ["1"],
+        "all",
+      );
+      expect(result).not.toBeNull();
+      if (!result) throw new Error("expected a pick");
+      expect(["1", "2", "3"]).toContain(result.id);
+      seen.add(result.id);
+    }
+
+    expect(seen.has("1")).toBe(true);
+    expect([...seen].some((id) => id !== "1")).toBe(true);
+  });
+
+  test("All mode returns null when Ranking IDs are present but no albums match the selected types", () => {
+    expect(
+      pickRandomAlbum(
+        library,
+        { album: false, single: false, compilation: false },
+        ["1"],
+        "all",
+      ),
+    ).toBeNull();
+  });
+
+  test("Ranked mode plus types draws only Ranked Albums of those types", () => {
+    const singlesOnly = {
+      album: false,
+      single: true,
+      compilation: false,
+    };
+    expect(pickRandomAlbum(library, singlesOnly, ["1", "2"], "ranked")).toEqual(
+      library[1],
+    );
+  });
+
+  test("Unranked mode plus types draws only Unranked Albums of those types", () => {
+    const albumsAndSingles = {
+      album: true,
+      single: true,
+      compilation: false,
+    };
+    const result = pickRandomAlbum(
+      library,
+      albumsAndSingles,
+      ["1"],
+      "unranked",
+    );
+    expect(result).not.toBeNull();
+    if (!result) throw new Error("expected a pick");
+    expect(result.id).toBe("2");
+  });
+
+  test("All mode plus types ignores Ranking membership and still applies types", () => {
+    const compilationsOnly = {
+      album: false,
+      single: false,
+      compilation: true,
+    };
+    expect(
+      pickRandomAlbum(library, compilationsOnly, ["1", "2"], "all"),
+    ).toEqual(library[2]);
+  });
 });
