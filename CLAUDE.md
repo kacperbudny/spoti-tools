@@ -16,6 +16,8 @@ Single-context: `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/
 
 External APIs: keep vendor HTTP in `src/lib/<vendor>/`. Prefer simplicity. See `docs/agents/architecture.md`.
 
+Existing tools: use a library or module the repo already has when it covers the job. See `docs/agents/architecture.md`.
+
 Colocate whenever possible: keep errors, types, constants, and helpers in the module that uses them; extract only when reused by multiple modules. See `docs/agents/architecture.md`.
 
 ### UI components
@@ -24,7 +26,7 @@ Prefer shadcn/ui primitives from `src/components/ui/` whenever one fits. See `do
 
 ### React components and hooks
 
-Extract non-trivial logic into custom hooks; keep components UI-focused. Main export at the top, helpers at the bottom. See `docs/agents/react.md`.
+Extract non-trivial logic into custom hooks; keep components UI-focused. Main export at the top, helpers at the bottom. Tool server reads and writes use TanStack Query. See `docs/agents/react.md`.
 
 ### HTTP
 

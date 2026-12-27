@@ -1,7 +1,11 @@
 import type { Album } from "@/lib/random-album/album";
-import type { AlbumType } from "@/lib/random-album/album-types";
+import type {
+  AlbumType,
+  AlbumTypeSelection,
+} from "@/lib/random-album/album-types";
 
 export const RANKED_PAGE_SIZE = 20;
+export const UNRANKED_PAGE_SIZE = 20;
 const UNRANK_REPLACE_ATTEMPTS = 5;
 
 export type RankingEntry = {
@@ -28,6 +32,37 @@ export type RankingStore = {
 export type SpotifyRankingSource = {
   getAlbums(ids: string[]): Promise<Array<Album | null>>;
   checkSavedAlbums(ids: string[]): Promise<boolean[]>;
+};
+
+export type LibraryAlbumsPage = {
+  albums: Album[];
+  nextOffset: number | null;
+};
+
+export type SpotifyLibrarySource = {
+  getSavedAlbumsPage(offset: number): Promise<LibraryAlbumsPage>;
+};
+
+export type UnrankedCursor = {
+  libraryOffset: number;
+  albumIndex: number;
+};
+
+export type LibraryPageCache = {
+  pages: Map<number, LibraryAlbumsPage>;
+};
+
+export type UnrankedPage = {
+  albums: Album[];
+  nextCursor: UnrankedCursor | null;
+  libraryEnded: boolean;
+  typesHidUnranked: boolean;
+};
+
+export type UnrankedPageRequest = {
+  types: AlbumTypeSelection;
+  cursor?: UnrankedCursor | null;
+  cache?: LibraryPageCache;
 };
 
 export type RankedSlot =
@@ -150,4 +185,119 @@ export async function rankedPage(
   });
 
   return { slots, page: safePage, pageCount, total };
+}
+
+export function createLibraryPageCache(): LibraryPageCache {
+  return { pages: new Map() };
+}
+
+export async function unrankedPage(
+  store: RankingStore,
+  source: SpotifyLibrarySource,
+  userId: string,
+  request: UnrankedPageRequest,
+): Promise<UnrankedPage> {
+  const ranking = await loadRanking(store, userId);
+  const rankedIds = new Set(ranking.map((entry) => entry.albumId));
+  const albums: Album[] = [];
+  let typesHidUnranked = false;
+  let libraryOffset = request.cursor?.libraryOffset ?? 0;
+  let albumIndex = request.cursor?.albumIndex ?? 0;
+
+  while (albums.length < UNRANKED_PAGE_SIZE) {
+    const page = await loadLibraryPage(source, request.cache, libraryOffset);
+
+    while (
+      albumIndex < page.albums.length &&
+      albums.length < UNRANKED_PAGE_SIZE
+    ) {
+      const album = page.albums[albumIndex];
+      albumIndex += 1;
+      if (!album || rankedIds.has(album.id)) {
+        continue;
+      }
+      if (!request.types[album.type]) {
+        typesHidUnranked = true;
+        continue;
+      }
+      albums.push(album);
+    }
+
+    if (albums.length >= UNRANKED_PAGE_SIZE) {
+      return filledUnrankedPage(
+        albums,
+        page,
+        libraryOffset,
+        albumIndex,
+        typesHidUnranked,
+      );
+    }
+
+    if (page.nextOffset === null) {
+      return {
+        albums,
+        nextCursor: null,
+        libraryEnded: true,
+        typesHidUnranked,
+      };
+    }
+
+    libraryOffset = page.nextOffset;
+    albumIndex = 0;
+  }
+
+  return {
+    albums,
+    nextCursor: null,
+    libraryEnded: true,
+    typesHidUnranked,
+  };
+}
+
+async function loadLibraryPage(
+  source: SpotifyLibrarySource,
+  cache: LibraryPageCache | undefined,
+  offset: number,
+): Promise<LibraryAlbumsPage> {
+  const cached = cache?.pages.get(offset);
+  if (cached) {
+    return cached;
+  }
+
+  const page = await source.getSavedAlbumsPage(offset);
+  cache?.pages.set(offset, page);
+  return page;
+}
+
+function filledUnrankedPage(
+  albums: Album[],
+  page: LibraryAlbumsPage,
+  libraryOffset: number,
+  albumIndex: number,
+  typesHidUnranked: boolean,
+): UnrankedPage {
+  if (albumIndex < page.albums.length) {
+    return {
+      albums,
+      nextCursor: { libraryOffset, albumIndex },
+      libraryEnded: false,
+      typesHidUnranked,
+    };
+  }
+
+  if (page.nextOffset === null) {
+    return {
+      albums,
+      nextCursor: null,
+      libraryEnded: true,
+      typesHidUnranked,
+    };
+  }
+
+  return {
+    albums,
+    nextCursor: { libraryOffset: page.nextOffset, albumIndex: 0 },
+    libraryEnded: false,
+    typesHidUnranked,
+  };
 }

@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type {
   RankingStore,
+  SpotifyLibrarySource,
   SpotifyRankingSource,
 } from "@/lib/album-ranking/ranking";
 import {
+  createLibraryPageCache,
   loadRanking,
   RankingConflictError,
   rankedPage,
   unrank,
+  unrankedPage,
 } from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
+import { DEFAULT_ALBUM_TYPE_SELECTION } from "@/lib/random-album/album-types";
 import { SpotifyClientError } from "@/lib/spotify/client";
 
 describe("Album ranking", () => {
@@ -194,6 +198,230 @@ describe("Album ranking", () => {
       SpotifyClientError,
     );
   });
+
+  test("unranked page skips Ranked IDs", async () => {
+    const store = memoryRankingStore({
+      "user-1": ["ranked-album"],
+    });
+    const source = memoryLibrarySource([
+      [
+        rankedAlbum("ranked-album", "Ranked"),
+        rankedAlbum("open-album", "Open"),
+      ],
+    ]);
+
+    const page = await unrankedPage(store, source, "user-1", {
+      types: DEFAULT_ALBUM_TYPE_SELECTION,
+    });
+
+    expect(page.albums.map((album) => album.id)).toEqual(["open-album"]);
+    expect(page.albums[0]).toEqual(rankedAlbum("open-album", "Open"));
+  });
+
+  test("unranked page skips Album types that are off", async () => {
+    const store = memoryRankingStore();
+    const source = memoryLibrarySource([
+      [
+        typedAlbum("full-length", "album"),
+        typedAlbum("short-release", "single"),
+        typedAlbum("best-of", "compilation"),
+      ],
+    ]);
+
+    const page = await unrankedPage(store, source, "user-1", {
+      types: { album: true, single: false, compilation: false },
+    });
+
+    expect(page.albums.map((album) => album.id)).toEqual(["full-length"]);
+  });
+
+  test("unranked page fills 20 matching Albums across Library pages", async () => {
+    const rankedIds = Array.from(
+      { length: 10 },
+      (_, index) => `ranked-${index + 1}`,
+    );
+    const firstPage = [
+      ...rankedIds.map((id) => rankedAlbum(id, id)),
+      ...Array.from({ length: 10 }, (_, index) =>
+        rankedAlbum(`open-${index + 1}`, `Open ${index + 1}`),
+      ),
+    ];
+    const secondPage = Array.from({ length: 15 }, (_, index) =>
+      rankedAlbum(`open-${index + 11}`, `Open ${index + 11}`),
+    );
+    const store = memoryRankingStore({ "user-1": rankedIds });
+    const source = memoryLibrarySource([firstPage, secondPage]);
+
+    const page = await unrankedPage(store, source, "user-1", {
+      types: DEFAULT_ALBUM_TYPE_SELECTION,
+    });
+
+    expect(page.albums).toHaveLength(20);
+    expect(page.albums.map((album) => album.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `open-${index + 1}`),
+    );
+    expect(page.libraryEnded).toBe(false);
+    expect(page.nextCursor).toEqual({ libraryOffset: 20, albumIndex: 10 });
+  });
+
+  test("unranked Next continues from the sequential cursor", async () => {
+    const rankedIds = Array.from(
+      { length: 10 },
+      (_, index) => `ranked-${index + 1}`,
+    );
+    const firstPage = [
+      ...rankedIds.map((id) => rankedAlbum(id, id)),
+      ...Array.from({ length: 10 }, (_, index) =>
+        rankedAlbum(`open-${index + 1}`, `Open ${index + 1}`),
+      ),
+    ];
+    const secondPage = Array.from({ length: 15 }, (_, index) =>
+      rankedAlbum(`open-${index + 11}`, `Open ${index + 11}`),
+    );
+    const store = memoryRankingStore({ "user-1": rankedIds });
+    const fetchedOffsets: number[] = [];
+    const inner = memoryLibrarySource([firstPage, secondPage]);
+    const source: SpotifyLibrarySource = {
+      async getSavedAlbumsPage(offset) {
+        fetchedOffsets.push(offset);
+        return inner.getSavedAlbumsPage(offset);
+      },
+    };
+    const cache = createLibraryPageCache();
+
+    const first = await unrankedPage(store, source, "user-1", {
+      types: DEFAULT_ALBUM_TYPE_SELECTION,
+      cache,
+    });
+    const second = await unrankedPage(store, source, "user-1", {
+      types: DEFAULT_ALBUM_TYPE_SELECTION,
+      cursor: first.nextCursor,
+      cache,
+    });
+
+    expect(first.albums.map((album) => album.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `open-${index + 1}`),
+    );
+    expect(second.albums.map((album) => album.id)).toEqual(
+      Array.from({ length: 5 }, (_, index) => `open-${index + 21}`),
+    );
+    expect(second.libraryEnded).toBe(true);
+    expect(second.nextCursor).toBeNull();
+    expect(fetchedOffsets).toEqual([0, 20]);
+  });
+
+  test("changing unranked Album type filters restarts the walk", async () => {
+    const firstLibraryPage = [
+      ...Array.from({ length: 10 }, (_, index) =>
+        typedAlbum(`album-${index + 1}`, "album"),
+      ),
+      ...Array.from({ length: 10 }, (_, index) =>
+        typedAlbum(`single-${index + 1}`, "single"),
+      ),
+    ];
+    const secondLibraryPage = [
+      ...Array.from({ length: 10 }, (_, index) =>
+        typedAlbum(`album-${index + 11}`, "album"),
+      ),
+      ...Array.from({ length: 5 }, (_, index) =>
+        typedAlbum(`single-${index + 11}`, "single"),
+      ),
+    ];
+    const store = memoryRankingStore();
+    const fetchedOffsets: number[] = [];
+    const inner = memoryLibrarySource([firstLibraryPage, secondLibraryPage]);
+    const source: SpotifyLibrarySource = {
+      async getSavedAlbumsPage(offset) {
+        fetchedOffsets.push(offset);
+        return inner.getSavedAlbumsPage(offset);
+      },
+    };
+    const cache = createLibraryPageCache();
+
+    const firstPage = await unrankedPage(store, source, "user-1", {
+      types: DEFAULT_ALBUM_TYPE_SELECTION,
+      cache,
+    });
+    const secondPage = await unrankedPage(store, source, "user-1", {
+      types: DEFAULT_ALBUM_TYPE_SELECTION,
+      cursor: firstPage.nextCursor,
+      cache,
+    });
+    const albumsOnly = await unrankedPage(store, source, "user-1", {
+      types: { album: true, single: false, compilation: false },
+      cache,
+    });
+
+    expect(firstPage.albums.map((album) => album.id)).toEqual(
+      firstLibraryPage.map((album) => album.id),
+    );
+    expect(secondPage.albums.map((album) => album.id)).toEqual(
+      secondLibraryPage.map((album) => album.id),
+    );
+    expect(albumsOnly.albums.map((album) => album.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `album-${index + 1}`),
+    );
+    expect(albumsOnly.nextCursor).toEqual({
+      libraryOffset: 20,
+      albumIndex: 10,
+    });
+    expect(fetchedOffsets).toEqual([0, 20]);
+  });
+
+  test("empty unranked walk reports when Album types hid the rest", async () => {
+    const store = memoryRankingStore({ "user-1": ["ranked-album"] });
+    const source = memoryLibrarySource([
+      [
+        typedAlbum("ranked-album", "album"),
+        typedAlbum("short-release", "single"),
+      ],
+    ]);
+    const allRankedStore = memoryRankingStore({
+      "user-1": ["ranked-album", "short-release"],
+    });
+
+    const hiddenByType = await unrankedPage(store, source, "user-1", {
+      types: { album: true, single: false, compilation: false },
+    });
+    const allRanked = await unrankedPage(allRankedStore, source, "user-1", {
+      types: { album: true, single: false, compilation: false },
+    });
+
+    expect(hiddenByType.albums).toEqual([]);
+    expect(hiddenByType.typesHidUnranked).toBe(true);
+    expect(allRanked.albums).toEqual([]);
+    expect(allRanked.typesHidUnranked).toBe(false);
+  });
+
+  test("unranked page surfaces a dead Session", async () => {
+    const store = memoryRankingStore();
+    const source: SpotifyLibrarySource = {
+      async getSavedAlbumsPage() {
+        throw new SessionDeadError();
+      },
+    };
+
+    await expect(
+      unrankedPage(store, source, "user-1", {
+        types: DEFAULT_ALBUM_TYPE_SELECTION,
+      }),
+    ).rejects.toBeInstanceOf(SessionDeadError);
+  });
+
+  test("unranked page surfaces a Spotify failure", async () => {
+    const store = memoryRankingStore();
+    const source: SpotifyLibrarySource = {
+      async getSavedAlbumsPage() {
+        throw new SpotifyClientError();
+      },
+    };
+
+    await expect(
+      unrankedPage(store, source, "user-1", {
+        types: DEFAULT_ALBUM_TYPE_SELECTION,
+      }),
+    ).rejects.toBeInstanceOf(SpotifyClientError);
+  });
 });
 
 function memoryRankingStore(
@@ -228,14 +456,43 @@ function memoryRankingStore(
 }
 
 function rankedAlbum(id: string, title: string): Album {
+  return typedAlbum(id, "album", title);
+}
+
+function typedAlbum(id: string, type: Album["type"], title = id): Album {
   return {
     id,
     title,
     artists: ["Artist"],
     year: 2020,
-    type: "album",
+    type,
     coverUrl: `https://example.com/${id}.jpg`,
     listenUrl: `https://open.spotify.com/album/${id}`,
+  };
+}
+
+function memoryLibrarySource(pages: Album[][]): SpotifyLibrarySource {
+  return {
+    async getSavedAlbumsPage(offset) {
+      const pageIndex =
+        offset === 0
+          ? 0
+          : pages.findIndex((_, index) => {
+              const start = pages
+                .slice(0, index)
+                .reduce((sum, page) => sum + page.length, 0);
+              return start === offset;
+            });
+      const albums = pages[pageIndex] ?? [];
+      const consumed = pages
+        .slice(0, pageIndex + 1)
+        .reduce((sum, page) => sum + page.length, 0);
+      const hasMore = pageIndex >= 0 && pageIndex < pages.length - 1;
+      return {
+        albums,
+        nextOffset: hasMore ? consumed : null,
+      };
+    },
   };
 }
 

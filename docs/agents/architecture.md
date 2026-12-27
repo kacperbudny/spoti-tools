@@ -1,5 +1,9 @@
 # Architecture
 
+## Existing tools
+
+Use a library, module, or primitive the repo already has when it covers the job. Check `package.json`, `src/lib/`, `src/components/ui/`, and a nearby feature before writing a custom equivalent.
+
 ## Colocation
 
 Colocate whenever possible: keep code in the module that uses it. A small error class, type, constant, schema, or helper used by one module (or one module plus its caller) lives in that module's file, exported if the caller needs it. Don't create a separate `errors.ts`, `types.ts`, or `utils.ts` for a single consumer.
