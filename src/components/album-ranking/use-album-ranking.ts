@@ -5,20 +5,50 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   AlbumRankingError,
+  fetchLibraryPage,
   fetchRankedPage,
+  fetchRankingIds,
   unrankRelease,
 } from "@/lib/album-ranking/client";
+import {
+  createLibraryPageCache,
+  type LibraryPageCache,
+  type RankingStore,
+  type SpotifyLibrarySource,
+  type UnrankedPage,
+  unrankedPage,
+} from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
+import {
+  type AlbumType,
+  type AlbumTypeSelection,
+  DEFAULT_ALBUM_TYPE_SELECTION,
+  hasSelectedAlbumType,
+  toggleAlbumType,
+} from "@/lib/random-album/album-types";
 
 const RANKED_PAGE_QUERY_PREFIX = ["album-ranking", "ranked-page"] as const;
 const UNRANK_MUTATION_SCOPE = { id: "album-ranking-unrank" } as const;
 
+export type AlbumRankingView = "ranked" | "unranked";
+
 export function useAlbumRanking() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [view, setView] = useState<AlbumRankingView>("ranked");
   const [page, setPage] = useState(1);
   const [pageError, setPageError] = useState<unknown>(null);
   const lastSuccessfulPageRef = useRef(1);
+
+  const [unrankedSelection, setUnrankedSelection] =
+    useState<AlbumTypeSelection>(DEFAULT_ALBUM_TYPE_SELECTION);
+  const [unrankedPages, setUnrankedPages] = useState<UnrankedPage[]>([]);
+  const [unrankedPageIndex, setUnrankedPageIndex] = useState(0);
+  const [unrankedError, setUnrankedError] = useState<unknown>(null);
+  const [isUnrankedLoading, setIsUnrankedLoading] = useState(false);
+  const libraryCacheRef = useRef<LibraryPageCache>(createLibraryPageCache());
+  const rankingIdsRef = useRef<string[] | null>(null);
+  const unrankedWalkIdRef = useRef(0);
 
   const rankedPageQuery = useQuery({
     queryKey: rankedPageQueryKey(page),
@@ -26,6 +56,7 @@ export function useAlbumRanking() {
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
     retry: false,
+    enabled: view === "ranked",
   });
 
   const unrankMutation = useMutation({
@@ -36,6 +67,9 @@ export function useAlbumRanking() {
         return;
       }
 
+      rankingIdsRef.current = null;
+      setUnrankedPages([]);
+      setUnrankedPageIndex(0);
       await queryClient.resetQueries({ queryKey: RANKED_PAGE_QUERY_PREFIX });
     },
   });
@@ -70,7 +104,8 @@ export function useAlbumRanking() {
   const sessionDead =
     pageError instanceof SessionDeadError ||
     rankedPageQuery.error instanceof SessionDeadError ||
-    unrankMutation.error instanceof SessionDeadError;
+    unrankMutation.error instanceof SessionDeadError ||
+    unrankedError instanceof SessionDeadError;
 
   useEffect(() => {
     if (sessionDead) {
@@ -78,23 +113,118 @@ export function useAlbumRanking() {
     }
   }, [router, sessionDead]);
 
+  useEffect(() => {
+    if (view !== "unranked") {
+      return;
+    }
+
+    if (unrankedPages.length > 0) {
+      return;
+    }
+
+    if (unrankedError) {
+      return;
+    }
+
+    void loadUnrankedDisplayPage({
+      pageIndex: 0,
+      previousCursor: null,
+      types: unrankedSelection,
+      resetPages: true,
+      libraryCache: libraryCacheRef.current,
+      rankingIdsRef,
+      walkIdRef: unrankedWalkIdRef,
+      setIsUnrankedLoading,
+      setUnrankedError,
+      setUnrankedPages,
+      setUnrankedPageIndex,
+    });
+  }, [view, unrankedPages.length, unrankedSelection, unrankedError]);
+
+  const currentUnrankedPage = unrankedPages[unrankedPageIndex] ?? null;
+  const canLoadMoreUnranked =
+    currentUnrankedPage !== null &&
+    unrankedPageIndex === unrankedPages.length - 1 &&
+    !currentUnrankedPage.libraryEnded &&
+    currentUnrankedPage.nextCursor !== null;
+
   return {
+    view,
     rankedPage: rankedPageQuery.data ?? null,
+    unrankedPage: currentUnrankedPage,
+    unrankedSelection,
     errorMessage: rankingErrorMessage(
       sessionDead
         ? null
-        : (pageError ?? rankedPageQuery.error ?? unrankMutation.error),
+        : view === "ranked"
+          ? (pageError ?? rankedPageQuery.error ?? unrankMutation.error)
+          : unrankedError,
     ),
-    isLoading: rankedPageQuery.isPending,
+    isLoading:
+      view === "ranked"
+        ? rankedPageQuery.isPending
+        : isUnrankedLoading ||
+          (unrankedPages.length === 0 && unrankedError === null),
     unrankingId: unrankMutation.isPending
       ? (unrankMutation.variables ?? null)
       : null,
+    canGoToPreviousUnranked: unrankedPageIndex > 0,
+    canGoToNextUnranked: unrankedPageIndex < unrankedPages.length - 1,
+    canLoadMoreUnranked,
     handleUnrank: (albumId: string) => {
       unrankMutation.mutate(albumId);
     },
     handlePageChange: (nextPage: number) => {
       setPageError(null);
       setPage(nextPage);
+    },
+    handleViewChange: (nextView: AlbumRankingView) => {
+      if (nextView === "unranked" && unrankedError) {
+        setUnrankedError(null);
+        setUnrankedPages([]);
+        setUnrankedPageIndex(0);
+      }
+      setView(nextView);
+    },
+    handleUnrankedTypeToggle: (type: AlbumType) => {
+      const next = toggleAlbumType(unrankedSelection, type);
+      if (!hasSelectedAlbumType(next)) {
+        return;
+      }
+
+      setUnrankedError(null);
+      setUnrankedSelection(next);
+      setUnrankedPages([]);
+      setUnrankedPageIndex(0);
+    },
+    handleUnrankedPrevious: () => {
+      if (unrankedPageIndex > 0) {
+        setUnrankedPageIndex(unrankedPageIndex - 1);
+      }
+    },
+    handleUnrankedNext: () => {
+      if (unrankedPageIndex < unrankedPages.length - 1) {
+        setUnrankedPageIndex(unrankedPageIndex + 1);
+      }
+    },
+    handleUnrankedLoadMore: () => {
+      if (!canLoadMoreUnranked || isUnrankedLoading) {
+        return;
+      }
+
+      void loadUnrankedDisplayPage({
+        pageIndex: unrankedPageIndex + 1,
+        previousCursor: currentUnrankedPage?.nextCursor ?? null,
+        types: unrankedSelection,
+        resetPages: false,
+        libraryCache: libraryCacheRef.current,
+        rankingIdsRef,
+        walkIdRef: unrankedWalkIdRef,
+        setIsUnrankedLoading,
+        setUnrankedError,
+        setUnrankedPages,
+        setUnrankedPageIndex,
+      });
     },
   };
 }
@@ -113,4 +243,127 @@ function rankingErrorMessage(error: unknown): string | null {
   }
 
   return "Something went wrong. Try again.";
+}
+
+async function loadUnrankedDisplayPage({
+  pageIndex,
+  previousCursor,
+  types,
+  resetPages,
+  libraryCache,
+  rankingIdsRef,
+  walkIdRef,
+  setIsUnrankedLoading,
+  setUnrankedError,
+  setUnrankedPages,
+  setUnrankedPageIndex,
+}: {
+  pageIndex: number;
+  previousCursor: UnrankedPage["nextCursor"];
+  types: AlbumTypeSelection;
+  resetPages: boolean;
+  libraryCache: LibraryPageCache;
+  rankingIdsRef: { current: string[] | null };
+  walkIdRef: { current: number };
+  setIsUnrankedLoading: (loading: boolean) => void;
+  setUnrankedError: (error: unknown) => void;
+  setUnrankedPages: (
+    update: UnrankedPage[] | ((current: UnrankedPage[]) => UnrankedPage[]),
+  ) => void;
+  setUnrankedPageIndex: (pageIndex: number) => void;
+}) {
+  const walkId = walkIdRef.current + 1;
+  walkIdRef.current = walkId;
+  setIsUnrankedLoading(true);
+  setUnrankedError(null);
+
+  try {
+    const rankingIds = await loadVisitRankingIds(rankingIdsRef);
+    const nextPage = await unrankedPage(
+      rankingIdsStore(rankingIds),
+      visitLibrarySource(),
+      "visit",
+      {
+        types,
+        cursor: pageIndex === 0 ? null : previousCursor,
+        cache: libraryCache,
+      },
+    );
+
+    if (walkIdRef.current !== walkId) {
+      return;
+    }
+
+    if (
+      pageIndex > 0 &&
+      nextPage.albums.length === 0 &&
+      nextPage.libraryEnded
+    ) {
+      setUnrankedPages((current) =>
+        current.map((page, index) =>
+          index === pageIndex - 1
+            ? {
+                ...page,
+                nextCursor: null,
+                libraryEnded: true,
+              }
+            : page,
+        ),
+      );
+      return;
+    }
+
+    setUnrankedPages((current) => {
+      if (resetPages || pageIndex === 0) {
+        return [nextPage];
+      }
+
+      return [...current.slice(0, pageIndex), nextPage];
+    });
+    setUnrankedPageIndex(pageIndex);
+  } catch (error) {
+    if (walkIdRef.current !== walkId) {
+      return;
+    }
+
+    setUnrankedError(error);
+  } finally {
+    if (walkIdRef.current === walkId) {
+      setIsUnrankedLoading(false);
+    }
+  }
+}
+
+async function loadVisitRankingIds(rankingIdsRef: {
+  current: string[] | null;
+}) {
+  if (rankingIdsRef.current) {
+    return rankingIdsRef.current;
+  }
+
+  const ranking = await fetchRankingIds();
+  rankingIdsRef.current = ranking.albumIds;
+  return ranking.albumIds;
+}
+
+function rankingIdsStore(albumIds: string[]): RankingStore {
+  return {
+    async load() {
+      return albumIds.map((albumId, index) => ({
+        albumId,
+        position: index + 1,
+      }));
+    },
+    async replace() {
+      throw new Error("Ranking writes stay on the server.");
+    },
+  };
+}
+
+function visitLibrarySource(): SpotifyLibrarySource {
+  return {
+    getSavedAlbumsPage(offset) {
+      return fetchLibraryPage(offset);
+    },
+  };
 }

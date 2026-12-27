@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { useAlbumRanking } from "@/components/album-ranking/use-album-ranking";
 import type { RankedPageResponse } from "@/lib/album-ranking/client";
 import * as rankingClient from "@/lib/album-ranking/client";
+import type { LibraryAlbumsPage } from "@/lib/album-ranking/ranking";
+import type { Album } from "@/lib/random-album/album";
 
 afterEach(() => {
   cleanup();
@@ -315,6 +317,212 @@ describe("useAlbumRanking", () => {
     fetchRankedPage.mockRestore();
     unrankRelease.mockRestore();
   });
+
+  test("opening Album ranking does not load Library pages", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockResolvedValue(libraryPage([]));
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockResolvedValue({ albumIds: [] });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+    expect(fetchLibraryPage).not.toHaveBeenCalled();
+    expect(fetchRankingIds).not.toHaveBeenCalled();
+
+    fetchRankedPage.mockRestore();
+    fetchLibraryPage.mockRestore();
+    fetchRankingIds.mockRestore();
+  });
+
+  test("switching to unranked starts loading Library pages", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockResolvedValue({ albumIds: ["ranked-album"] });
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockResolvedValue(
+      libraryPage([
+        visitAlbum("ranked-album", "Ranked"),
+        visitAlbum("open-album", "Open"),
+      ]),
+    );
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(
+        result.current.unrankedPage?.albums.map((album) => album.id),
+      ).toEqual(["open-album"]);
+    });
+    expect(fetchLibraryPage).toHaveBeenCalledWith(0);
+
+    fetchRankedPage.mockRestore();
+    fetchRankingIds.mockRestore();
+    fetchLibraryPage.mockRestore();
+  });
+
+  test("a failed unranked load can be retried by opening Unranked again", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockResolvedValue({ albumIds: [] });
+    let libraryAttempts = 0;
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockImplementation(async () => {
+      libraryAttempts += 1;
+      if (libraryAttempts === 1) {
+        throw new rankingClient.AlbumRankingError("Spotify failed. Try again.");
+      }
+      return libraryPage([visitAlbum("open-album", "Open")]);
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(result.current.errorMessage).toBe("Spotify failed. Try again.");
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(
+        result.current.unrankedPage?.albums.map((album) => album.id),
+      ).toEqual(["open-album"]);
+    });
+    expect(result.current.errorMessage).toBeNull();
+    expect(libraryAttempts).toBe(2);
+
+    fetchRankedPage.mockRestore();
+    fetchRankingIds.mockRestore();
+    fetchLibraryPage.mockRestore();
+  });
+
+  test("an unranked load error stays on unranked view", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockResolvedValue({ albumIds: [] });
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockRejectedValue(
+      new rankingClient.AlbumRankingError("Spotify failed. Try again."),
+    );
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(result.current.errorMessage).toBe("Spotify failed. Try again.");
+    });
+
+    act(() => {
+      result.current.handleViewChange("ranked");
+    });
+    expect(result.current.errorMessage).toBeNull();
+    expect(result.current.rankedPage?.page).toBe(1);
+
+    fetchRankedPage.mockRestore();
+    fetchRankingIds.mockRestore();
+    fetchLibraryPage.mockRestore();
+  });
+
+  test("leaving Album ranking drops walked Library pages", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockResolvedValue({ albumIds: [] });
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockResolvedValue(libraryPage([visitAlbum("open-album", "Open")]));
+
+    const queryClient = rankingQueryClient();
+    const firstVisit = renderRankingHook(queryClient);
+
+    await waitFor(() => {
+      expect(firstVisit.result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      firstVisit.result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(firstVisit.result.current.unrankedPage?.albums).toHaveLength(1);
+    });
+
+    firstVisit.unmount();
+
+    const secondVisit = renderRankingHook(queryClient);
+    await waitFor(() => {
+      expect(secondVisit.result.current.rankedPage?.page).toBe(1);
+    });
+    act(() => {
+      secondVisit.result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(secondVisit.result.current.unrankedPage?.albums).toHaveLength(1);
+    });
+
+    expect(fetchLibraryPage).toHaveBeenCalledTimes(2);
+
+    fetchRankedPage.mockRestore();
+    fetchRankingIds.mockRestore();
+    fetchLibraryPage.mockRestore();
+  });
 });
 
 function renderRankingHook(queryClient = rankingQueryClient()) {
@@ -332,6 +540,22 @@ function rankingQueryClient() {
       mutations: { retry: false },
     },
   });
+}
+
+function visitAlbum(id: string, title: string): Album {
+  return {
+    id,
+    title,
+    artists: ["Artist"],
+    year: 2020,
+    type: "album",
+    coverUrl: `https://example.com/${id}.jpg`,
+    listenUrl: `https://open.spotify.com/album/${id}`,
+  };
+}
+
+function libraryPage(albums: Album[]): LibraryAlbumsPage {
+  return { albums, nextOffset: null };
 }
 
 function rankedPage(page: number, title: string): RankedPageResponse {

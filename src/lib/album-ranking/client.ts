@@ -2,6 +2,7 @@ import { HTTPError } from "ky";
 import * as z from "zod";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
+import { albumSchema } from "@/lib/random-album/album";
 import { albumTypeSchema } from "@/lib/random-album/album-types";
 
 export class AlbumRankingError extends Error {
@@ -12,12 +13,34 @@ export class AlbumRankingError extends Error {
 }
 
 export type RankedPageResponse = z.infer<typeof rankedPageResponseSchema>;
+export type RankingIdsResponse = z.infer<typeof rankingIdsResponseSchema>;
+export type LibraryPageResponse = z.infer<typeof libraryPageResponseSchema>;
 
 export async function fetchRankedPage(
   page: number,
 ): Promise<RankedPageResponse> {
-  return rankingRequest(() =>
-    http.get("/api/album-ranking", { searchParams: { page } }).json(),
+  return rankingRequest(
+    () => http.get("/api/album-ranking", { searchParams: { page } }).json(),
+    rankedPageResponseSchema,
+  );
+}
+
+export async function fetchRankingIds(): Promise<RankingIdsResponse> {
+  return rankingRequest(
+    () => http.get("/api/album-ranking/ids").json(),
+    rankingIdsResponseSchema,
+  );
+}
+
+export async function fetchLibraryPage(
+  offset: number,
+): Promise<LibraryPageResponse> {
+  return rankingRequest(
+    () =>
+      http
+        .get("/api/album-ranking/library-page", { searchParams: { offset } })
+        .json(),
+    libraryPageResponseSchema,
   );
 }
 
@@ -58,16 +81,26 @@ const rankedPageResponseSchema = z.object({
   total: z.number(),
 });
 
+const rankingIdsResponseSchema = z.object({
+  albumIds: z.array(z.string()),
+});
+
+const libraryPageResponseSchema = z.object({
+  albums: z.array(albumSchema),
+  nextOffset: z.number().nullable(),
+});
+
 const rankingErrorSchema = z.object({
   message: z.string(),
 });
 
-async function rankingRequest(
+async function rankingRequest<T>(
   send: () => Promise<unknown>,
-): Promise<RankedPageResponse> {
+  schema: z.ZodType<T>,
+): Promise<T> {
   try {
     const body: unknown = await send();
-    return rankedPageResponseSchema.parse(body);
+    return schema.parse(body);
   } catch (error) {
     throw rankingFailure(error);
   }

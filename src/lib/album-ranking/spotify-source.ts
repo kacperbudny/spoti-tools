@@ -1,6 +1,11 @@
-import type { SpotifyRankingSource } from "@/lib/album-ranking/ranking";
+import type {
+  SpotifyLibrarySource,
+  SpotifyRankingSource,
+} from "@/lib/album-ranking/ranking";
 import type { SpotifyClient } from "@/lib/spotify/client";
-import { mapAlbum } from "@/lib/spotify/map-album";
+import { mapAlbum, mapSavedAlbum } from "@/lib/spotify/map-album";
+
+const SAVED_ALBUMS_PAGE_SIZE = 50;
 
 export function spotifyRankingSource(
   client: SpotifyClient,
@@ -16,6 +21,23 @@ export function spotifyRankingSource(
     },
     checkSavedAlbums(ids) {
       return client.checkSavedAlbums(ids);
+    },
+  };
+}
+
+export function spotifyLibrarySource(
+  client: SpotifyClient,
+): SpotifyLibrarySource {
+  return {
+    async getSavedAlbumsPage(offset) {
+      const page = await client.getSavedAlbumsPage(
+        offset,
+        SAVED_ALBUMS_PAGE_SIZE,
+      );
+      return {
+        albums: page.items.map(mapSavedAlbum),
+        nextOffset: page.next === null ? null : offset + page.items.length,
+      };
     },
   };
 }
