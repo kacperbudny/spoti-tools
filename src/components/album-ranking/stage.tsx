@@ -1,6 +1,13 @@
 "use client";
 
-import { ListMinus, ListOrdered } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ListMinus,
+  ListOrdered,
+} from "lucide-react";
 import { useState } from "react";
 import { useAlbumRanking } from "@/components/album-ranking/use-album-ranking";
 import { Button } from "@/components/ui/button";
@@ -25,16 +32,15 @@ export function AlbumRankingStage() {
     errorMessage,
     isLoading,
     unrankingId,
+    unrankedPageNumber,
     canGoToPreviousUnranked,
     canGoToNextUnranked,
-    canLoadMoreUnranked,
     handleUnrank,
     handlePageChange,
     handleViewChange,
     handleUnrankedTypeToggle,
     handleUnrankedPrevious,
     handleUnrankedNext,
-    handleUnrankedLoadMore,
   } = useAlbumRanking();
   const [typesOpen, setTypesOpen] = useState(false);
 
@@ -83,10 +89,7 @@ export function AlbumRankingStage() {
       </header>
 
       {isLoading ? (
-        <div className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
-            {view === "ranked" ? "Loading ranking…" : "Loading library…"}
-          </p>
+        <div className="flex flex-col gap-3" aria-busy="true">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -111,13 +114,12 @@ export function AlbumRankingStage() {
       ) : (
         <UnrankedView
           unrankedPage={unrankedPage}
+          pageNumber={unrankedPageNumber}
           isLoading={isLoading}
           canGoToPrevious={canGoToPreviousUnranked}
           canGoToNext={canGoToNextUnranked}
-          canLoadMore={canLoadMoreUnranked}
           onPrevious={handleUnrankedPrevious}
           onNext={handleUnrankedNext}
-          onLoadMore={handleUnrankedLoadMore}
         />
       )}
     </section>
@@ -197,22 +199,20 @@ function RankedView({
 
 function UnrankedView({
   unrankedPage,
+  pageNumber,
   isLoading,
   canGoToPrevious,
   canGoToNext,
-  canLoadMore,
   onPrevious,
   onNext,
-  onLoadMore,
 }: {
   unrankedPage: ReturnType<typeof useAlbumRanking>["unrankedPage"];
+  pageNumber: number;
   isLoading: boolean;
   canGoToPrevious: boolean;
   canGoToNext: boolean;
-  canLoadMore: boolean;
   onPrevious: () => void;
   onNext: () => void;
-  onLoadMore: () => void;
 }) {
   const walkFinishedEmpty =
     !isLoading &&
@@ -238,35 +238,34 @@ function UnrankedView({
         </ul>
       ) : null}
 
-      {!isLoading &&
-      unrankedPage &&
-      (canGoToPrevious || canGoToNext || canLoadMore) ? (
-        <nav aria-label="Unranked pages" className="flex flex-wrap gap-2">
-          {canGoToPrevious ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onPrevious}
-            >
-              Previous
-            </Button>
-          ) : null}
-          {canGoToNext ? (
-            <Button type="button" variant="outline" size="sm" onClick={onNext}>
-              Next
-            </Button>
-          ) : null}
-          {canLoadMore ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onLoadMore}
-            >
-              Load more
-            </Button>
-          ) : null}
+      {!isLoading && unrankedPage && (canGoToPrevious || canGoToNext) ? (
+        <nav
+          aria-label="Unranked pages"
+          className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="justify-self-start"
+            disabled={!canGoToPrevious}
+            onClick={onPrevious}
+          >
+            <ChevronLeft aria-hidden />
+            Previous
+          </Button>
+          <p className="text-sm text-muted-foreground">Page {pageNumber}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="justify-self-end"
+            disabled={!canGoToNext}
+            onClick={onNext}
+          >
+            Next
+            <ChevronRight aria-hidden />
+          </Button>
         </nav>
       ) : null}
     </>
@@ -297,6 +296,7 @@ function UnrankedTypeFilters({
         onClick={onToggleOpen}
       >
         Album types
+        {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
       </Button>
       {open ? (
         <fieldset
@@ -432,13 +432,13 @@ function Cover({
         <img
           src={coverUrl}
           alt={`${title} cover art`}
-          className="size-14 object-contain"
+          className="size-14 rounded-md object-contain"
         />
       </a>
     );
   }
 
-  return <div className="size-14 shrink-0 bg-muted" />;
+  return <div className="size-14 shrink-0 rounded-md bg-muted" />;
 }
 
 function SpotifyLink({ href, children }: { href: string; children: string }) {

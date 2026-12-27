@@ -385,6 +385,61 @@ describe("useAlbumRanking", () => {
     fetchLibraryPage.mockRestore();
   });
 
+  test("unranked Next walks further Library pages from the last loaded display page", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const fetchRankingIds = spyOn(
+      rankingClient,
+      "fetchRankingIds",
+    ).mockResolvedValue({ albumIds: [] });
+    const firstLibraryPage = Array.from({ length: 20 }, (_, index) =>
+      visitAlbum(`open-${index + 1}`, `Open ${index + 1}`),
+    );
+    const fetchLibraryPage = spyOn(
+      rankingClient,
+      "fetchLibraryPage",
+    ).mockImplementation(async (offset) => {
+      if (offset === 0) {
+        return { albums: firstLibraryPage, nextOffset: 20 };
+      }
+
+      return libraryPage([visitAlbum("open-21", "Open 21")]);
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.handleViewChange("unranked");
+    });
+    await waitFor(() => {
+      expect(result.current.unrankedPage?.albums).toHaveLength(20);
+    });
+    expect(result.current.canGoToNextUnranked).toBe(true);
+    expect(result.current.unrankedPageNumber).toBe(1);
+
+    act(() => {
+      result.current.handleUnrankedNext();
+    });
+    await waitFor(() => {
+      expect(
+        result.current.unrankedPage?.albums.map((album) => album.id),
+      ).toEqual(["open-21"]);
+    });
+    expect(result.current.canGoToPreviousUnranked).toBe(true);
+    expect(result.current.unrankedPageNumber).toBe(2);
+    expect(fetchLibraryPage).toHaveBeenCalledWith(20);
+
+    fetchRankedPage.mockRestore();
+    fetchRankingIds.mockRestore();
+    fetchLibraryPage.mockRestore();
+  });
+
   test("a failed unranked load can be retried by opening Unranked again", async () => {
     const fetchRankedPage = spyOn(
       rankingClient,

@@ -147,6 +147,8 @@ export function useAlbumRanking() {
     unrankedPageIndex === unrankedPages.length - 1 &&
     !currentUnrankedPage.libraryEnded &&
     currentUnrankedPage.nextCursor !== null;
+  const canGoToNextUnranked =
+    unrankedPageIndex < unrankedPages.length - 1 || canLoadMoreUnranked;
 
   return {
     view,
@@ -168,9 +170,9 @@ export function useAlbumRanking() {
     unrankingId: unrankMutation.isPending
       ? (unrankMutation.variables ?? null)
       : null,
+    unrankedPageNumber: unrankedPageIndex + 1,
     canGoToPreviousUnranked: unrankedPageIndex > 0,
-    canGoToNextUnranked: unrankedPageIndex < unrankedPages.length - 1,
-    canLoadMoreUnranked,
+    canGoToNextUnranked,
     handleUnrank: (albumId: string) => {
       unrankMutation.mutate(albumId);
     },
@@ -205,9 +207,9 @@ export function useAlbumRanking() {
     handleUnrankedNext: () => {
       if (unrankedPageIndex < unrankedPages.length - 1) {
         setUnrankedPageIndex(unrankedPageIndex + 1);
+        return;
       }
-    },
-    handleUnrankedLoadMore: () => {
+
       if (!canLoadMoreUnranked || isUnrankedLoading) {
         return;
       }
