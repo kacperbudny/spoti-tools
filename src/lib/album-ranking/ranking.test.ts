@@ -7,6 +7,7 @@ import type {
 import {
   createLibraryPageCache,
   loadRanking,
+  place,
   RankingConflictError,
   rankedPage,
   unrank,
@@ -22,6 +23,83 @@ describe("Album ranking", () => {
     const store = memoryRankingStore();
 
     expect(await loadRanking(store, "user-1")).toEqual([]);
+  });
+
+  test("Place puts a Release at the chosen position", async () => {
+    const store = memoryRankingStore({
+      "user-1": ["album-a", "album-b", "album-c"],
+    });
+
+    await place(store, "user-1", "album-new", 2);
+
+    expect(await loadRanking(store, "user-1")).toEqual([
+      { albumId: "album-a", position: 1 },
+      { albumId: "album-new", position: 2 },
+      { albumId: "album-b", position: 3 },
+      { albumId: "album-c", position: 4 },
+    ]);
+  });
+
+  test("Place moves a Ranked Release to the chosen position", async () => {
+    const store = memoryRankingStore({
+      "user-1": ["album-a", "album-b", "album-c", "album-d"],
+    });
+
+    await place(store, "user-1", "album-a", 3);
+
+    expect(await loadRanking(store, "user-1")).toEqual([
+      { albumId: "album-b", position: 1 },
+      { albumId: "album-c", position: 2 },
+      { albumId: "album-a", position: 3 },
+      { albumId: "album-d", position: 4 },
+    ]);
+  });
+
+  test("later Place is the Ranking order", async () => {
+    const store = memoryRankingStore({
+      "user-1": ["album-a", "album-b"],
+    });
+
+    await place(store, "user-1", "album-c", 1);
+    await place(store, "user-1", "album-d", 2);
+
+    expect(await loadRanking(store, "user-1")).toEqual([
+      { albumId: "album-c", position: 1 },
+      { albumId: "album-d", position: 2 },
+      { albumId: "album-a", position: 3 },
+      { albumId: "album-b", position: 4 },
+    ]);
+  });
+
+  test("Place retries when the Ranking changes before replace", async () => {
+    const store = memoryRankingStore({
+      "user-1": ["album-a", "album-b"],
+    });
+    let replaceAttempts = 0;
+    const racingStore: RankingStore = {
+      load: (userId) => store.load(userId),
+      async replace(userId, albumIds, expectedAlbumIds) {
+        replaceAttempts += 1;
+        if (replaceAttempts === 1) {
+          await store.replace(
+            userId,
+            ["album-c", "album-a", "album-b"],
+            ["album-a", "album-b"],
+          );
+        }
+        await store.replace(userId, albumIds, expectedAlbumIds);
+      },
+    };
+
+    await place(racingStore, "user-1", "album-d", 2);
+
+    expect(await loadRanking(store, "user-1")).toEqual([
+      { albumId: "album-c", position: 1 },
+      { albumId: "album-d", position: 2 },
+      { albumId: "album-a", position: 3 },
+      { albumId: "album-b", position: 4 },
+    ]);
+    expect(replaceAttempts).toBe(2);
   });
 
   test("Unrank retries when the Ranking changes before replace", async () => {

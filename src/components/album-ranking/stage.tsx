@@ -5,11 +5,17 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  GripVertical,
   ListMinus,
   ListOrdered,
+  ListPlus,
+  X,
 } from "lucide-react";
-import { useState } from "react";
-import { useAlbumRanking } from "@/components/album-ranking/use-album-ranking";
+import { type DragEvent, useState } from "react";
+import {
+  type HeldRelease,
+  useAlbumRanking,
+} from "@/components/album-ranking/use-album-ranking";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,13 +35,25 @@ export function AlbumRankingStage() {
     rankedPage,
     unrankedPage,
     unrankedSelection,
+    holder,
+    draggingId,
     errorMessage,
     isLoading,
+    rankingWritePending,
     unrankingId,
     unrankedPageNumber,
     canGoToPreviousUnranked,
     canGoToNextUnranked,
     handleUnrank,
+    handleRank,
+    handleHoldRanked,
+    handleClearHolder,
+    handlePlaceHere,
+    handleDropOnGap,
+    handleDropOnRanked,
+    handleDropOnHolder,
+    handleDragStart,
+    handleDragEnd,
     handlePageChange,
     handleViewChange,
     handleUnrankedTypeToggle,
@@ -88,6 +106,15 @@ export function AlbumRankingStage() {
         ) : null}
       </header>
 
+      <ReleaseHolder
+        holder={holder}
+        draggingId={draggingId}
+        onClear={handleClearHolder}
+        onDropOnHolder={handleDropOnHolder}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      />
+
       {isLoading ? (
         <div className="flex flex-col gap-3" aria-busy="true">
           <Skeleton className="h-16 w-full" />
@@ -105,9 +132,18 @@ export function AlbumRankingStage() {
       {view === "ranked" ? (
         <RankedView
           rankedPage={rankedPage}
+          holder={holder}
+          draggingId={draggingId}
           isLoading={isLoading}
+          rankingWritePending={rankingWritePending}
           unrankingId={unrankingId}
           onUnrank={handleUnrank}
+          onHoldRanked={handleHoldRanked}
+          onPlaceHere={handlePlaceHere}
+          onDropOnGap={handleDropOnGap}
+          onDropOnRanked={handleDropOnRanked}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
           onPageChange={handlePageChange}
           onShowUnranked={() => handleViewChange("unranked")}
         />
@@ -118,6 +154,7 @@ export function AlbumRankingStage() {
           isLoading={isLoading}
           canGoToPrevious={canGoToPreviousUnranked}
           canGoToNext={canGoToNextUnranked}
+          onRank={handleRank}
           onPrevious={handleUnrankedPrevious}
           onNext={handleUnrankedNext}
         />
@@ -126,21 +163,133 @@ export function AlbumRankingStage() {
   );
 }
 
+function ReleaseHolder({
+  holder,
+  draggingId,
+  onClear,
+  onDropOnHolder,
+  onDragStart,
+  onDragEnd,
+}: {
+  holder: HeldRelease | null;
+  draggingId: string | null;
+  onClear: () => void;
+  onDropOnHolder: () => void;
+  onDragStart: (albumId: string) => void;
+  onDragEnd: () => void;
+}) {
+  const canDrop = draggingId !== null && draggingId !== holder?.albumId;
+
+  return (
+    <Card
+      draggable={holder !== null}
+      className={cn(
+        "flex-row items-center gap-3 px-3 py-2",
+        canDrop ? "ring-2 ring-cta/60" : null,
+      )}
+      onDragStart={(event: DragEvent<HTMLDivElement>) => {
+        if (!holder) {
+          return;
+        }
+        event.dataTransfer.setData("text/plain", holder.albumId);
+        event.dataTransfer.effectAllowed = "move";
+        onDragStart(holder.albumId);
+      }}
+      onDragEnd={onDragEnd}
+      onDragOver={(event) => {
+        if (canDrop) {
+          event.preventDefault();
+        }
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        onDropOnHolder();
+      }}
+    >
+      {holder ? (
+        <>
+          <Cover
+            title={holder.title}
+            coverUrl={holder.coverUrl}
+            listenUrl={holder.listenUrl}
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-xs text-muted-foreground">Holding</p>
+            <h2 className="truncate font-medium">
+              {holder.title && holder.listenUrl ? (
+                <SpotifyLink href={holder.listenUrl}>
+                  {holder.title}
+                </SpotifyLink>
+              ) : (
+                (holder.title ?? "Spotify is not serving this release.")
+              )}
+            </h2>
+            {holder.artists.length > 0 ? (
+              <p className="truncate text-sm text-muted-foreground">
+                {holder.artists.join(", ")}
+              </p>
+            ) : null}
+            {holder.rank !== null ? (
+              <p className="text-xs text-muted-foreground">
+                Ranked, place {holder.rank}
+              </p>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Clear holder"
+            onClick={onClear}
+          >
+            <X aria-hidden />
+          </Button>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Rank an album, then drop it into the ranking.
+        </p>
+      )}
+    </Card>
+  );
+}
+
 function RankedView({
   rankedPage,
+  holder,
+  draggingId,
   isLoading,
+  rankingWritePending,
   unrankingId,
   onUnrank,
+  onHoldRanked,
+  onPlaceHere,
+  onDropOnGap,
+  onDropOnRanked,
+  onDragStart,
+  onDragEnd,
   onPageChange,
   onShowUnranked,
 }: {
   rankedPage: ReturnType<typeof useAlbumRanking>["rankedPage"];
+  holder: HeldRelease | null;
+  draggingId: string | null;
   isLoading: boolean;
+  rankingWritePending: boolean;
   unrankingId: string | null;
   onUnrank: (albumId: string) => void;
+  onHoldRanked: (slot: RankedSlot) => void;
+  onPlaceHere: (gapIndex: number) => void;
+  onDropOnGap: (gapIndex: number) => void;
+  onDropOnRanked: (albumId: string, rank: number) => void;
+  onDragStart: (albumId: string) => void;
+  onDragEnd: () => void;
   onPageChange: (page: number) => void;
   onShowUnranked: () => void;
 }) {
+  const slots = rankedPage?.slots ?? [];
+  const showGaps = holder !== null || draggingId !== null;
+
   return (
     <>
       {!isLoading && rankedPage && rankedPage.total === 0 ? (
@@ -148,26 +297,71 @@ function RankedView({
           <p className="text-sm text-muted-foreground">
             Nothing in the ranking yet.
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-fit"
-            onClick={onShowUnranked}
-          >
-            See unranked albums
-          </Button>
+          {holder ? (
+            <PlaceGap
+              label="Place here"
+              disabled={rankingWritePending}
+              onPlace={() => onPlaceHere(0)}
+              onDrop={() => onDropOnGap(0)}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-fit"
+              onClick={onShowUnranked}
+            >
+              See unranked albums
+            </Button>
+          )}
         </div>
       ) : null}
 
-      {!isLoading && rankedPage && rankedPage.slots.length > 0 ? (
+      {!isLoading && rankedPage && slots.length > 0 ? (
         <ol className="flex flex-col gap-2">
-          {rankedPage.slots.map((slot) => (
-            <li key={`${slot.rank}-${slot.albumId}`}>
+          {showGaps ? (
+            <li>
+              <PlaceGap
+                label="Place here"
+                disabled={rankingWritePending}
+                onPlace={holder ? () => onPlaceHere(0) : undefined}
+                onDrop={() => onDropOnGap(0)}
+              />
+            </li>
+          ) : null}
+          {slots.map((slot, index) => (
+            <li
+              key={`${slot.rank}-${slot.albumId}`}
+              className="flex flex-col gap-2"
+              draggable
+              onDragStart={(event: DragEvent<HTMLLIElement>) => {
+                event.dataTransfer.setData("text/plain", slot.albumId);
+                event.dataTransfer.effectAllowed = "move";
+                onDragStart(slot.albumId);
+              }}
+              onDragOver={(event) => {
+                event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                onDropOnRanked(slot.albumId, slot.rank);
+              }}
+              onDragEnd={onDragEnd}
+            >
               <RankedRow
                 slot={slot}
-                unranking={unrankingId !== null}
+                unranking={unrankingId !== null || rankingWritePending}
                 onUnrank={() => onUnrank(slot.albumId)}
+                onHold={() => onHoldRanked(slot)}
               />
+              {showGaps ? (
+                <PlaceGap
+                  label="Place here"
+                  disabled={rankingWritePending}
+                  onPlace={holder ? () => onPlaceHere(index + 1) : undefined}
+                  onDrop={() => onDropOnGap(index + 1)}
+                />
+              ) : null}
             </li>
           ))}
         </ol>
@@ -197,12 +391,45 @@ function RankedView({
   );
 }
 
+function PlaceGap({
+  label,
+  disabled,
+  onPlace,
+  onDrop,
+}: {
+  label: string;
+  disabled: boolean;
+  onPlace?: () => void;
+  onDrop: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={disabled && Boolean(onPlace)}
+      className="h-8 w-full rounded-2xl border border-dashed border-border/80 text-muted-foreground"
+      onClick={onPlace}
+      onDragOver={(event) => {
+        event.preventDefault();
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        onDrop();
+      }}
+    >
+      {onPlace ? label : "Drop here"}
+    </Button>
+  );
+}
+
 function UnrankedView({
   unrankedPage,
   pageNumber,
   isLoading,
   canGoToPrevious,
   canGoToNext,
+  onRank,
   onPrevious,
   onNext,
 }: {
@@ -211,6 +438,7 @@ function UnrankedView({
   isLoading: boolean;
   canGoToPrevious: boolean;
   canGoToNext: boolean;
+  onRank: (album: Album) => void;
   onPrevious: () => void;
   onNext: () => void;
 }) {
@@ -232,7 +460,7 @@ function UnrankedView({
         <ul className="flex flex-col gap-2">
           {unrankedPage.albums.map((album) => (
             <li key={album.id}>
-              <UnrankedRow album={album} />
+              <UnrankedRow album={album} onRank={() => onRank(album)} />
             </li>
           ))}
         </ul>
@@ -336,13 +564,19 @@ function RankedRow({
   slot,
   unranking,
   onUnrank,
+  onHold,
 }: {
   slot: RankedSlot;
   unranking: boolean;
   onUnrank: () => void;
+  onHold: () => void;
 }) {
   return (
     <Card className="flex-row items-center gap-3 px-3 py-2">
+      <GripVertical
+        aria-hidden
+        className="size-4 shrink-0 text-muted-foreground"
+      />
       <p className="w-10 shrink-0 text-center font-heading text-2xl font-medium tabular-nums tracking-tight">
         {slot.rank}
       </p>
@@ -379,6 +613,15 @@ function RankedRow({
       <Button
         type="button"
         variant="ghost"
+        size="sm"
+        onClick={onHold}
+        disabled={unranking}
+      >
+        Move
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
         size="icon-sm"
         aria-label="Unrank"
         onClick={onUnrank}
@@ -391,7 +634,7 @@ function RankedRow({
   );
 }
 
-function UnrankedRow({ album }: { album: Album }) {
+function UnrankedRow({ album, onRank }: { album: Album; onRank: () => void }) {
   return (
     <Card className="flex-row items-center gap-3 px-3 py-2">
       <Cover
@@ -412,6 +655,10 @@ function UnrankedRow({ album }: { album: Album }) {
             .join(" · ")}
         </p>
       </div>
+      <Button type="button" variant="outline" size="sm" onClick={onRank}>
+        <ListPlus aria-hidden />
+        Rank
+      </Button>
     </Card>
   );
 }
