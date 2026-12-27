@@ -97,7 +97,7 @@ export function useRandomAlbum() {
 
     if (!nextPick) {
       setCurrentPick(null);
-      setFormError(noMatchMessage(drawMode));
+      setFormError(NO_MATCHING_TYPES_MESSAGE);
       return;
     }
 
@@ -153,24 +153,6 @@ const EMPTY_LIBRARY_MESSAGE =
 
 const NO_MATCHING_TYPES_MESSAGE =
   "Nothing in the library matches these types. Turn on another type or try again.";
-
-const NO_MATCHING_RANKED_MESSAGE =
-  "No ranked albums match these types. Try another mode or type.";
-
-const NO_MATCHING_UNRANKED_MESSAGE =
-  "No unranked albums match these types. Try another mode or type.";
-
-function noMatchMessage(mode: DrawMode): string {
-  if (mode === "ranked") {
-    return NO_MATCHING_RANKED_MESSAGE;
-  }
-
-  if (mode === "unranked") {
-    return NO_MATCHING_UNRANKED_MESSAGE;
-  }
-
-  return NO_MATCHING_TYPES_MESSAGE;
-}
 
 function getDrawError(error: unknown): string | null {
   if (error instanceof LibraryLoadError || error instanceof AlbumRankingError) {

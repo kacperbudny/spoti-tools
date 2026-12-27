@@ -128,12 +128,12 @@ describe("RandomAlbumStage", () => {
     stage = idleStage({
       mode: "ranked",
       errorMessage:
-        "No ranked albums match these types. Try another mode or type.",
+        "Nothing in the library matches these types. Turn on another type or try again.",
     });
     render(<RandomAlbumStage />);
 
     expect(screen.getByRole("alert").textContent).toBe(
-      "No ranked albums match these types. Try another mode or type.",
+      "Nothing in the library matches these types. Turn on another type or try again.",
     );
     expect(
       screen
