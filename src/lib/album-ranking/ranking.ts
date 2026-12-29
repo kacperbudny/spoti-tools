@@ -6,7 +6,7 @@ import type {
 
 export const RANKED_PAGE_SIZE = 20;
 export const UNRANKED_PAGE_SIZE = 20;
-const UNRANK_REPLACE_ATTEMPTS = 5;
+const RANKING_REPLACE_ATTEMPTS = 5;
 
 export type RankingEntry = {
   albumId: string;
@@ -101,28 +101,56 @@ export async function loadRanking(
   return entries.toSorted((a, b) => a.position - b.position);
 }
 
+export async function place(
+  store: RankingStore,
+  userId: string,
+  albumId: string,
+  position: number,
+): Promise<RankingEntry[]> {
+  return replaceRanking(store, userId, (current) => {
+    const withoutRelease = current
+      .filter((entry) => entry.albumId !== albumId)
+      .map((entry) => entry.albumId);
+    const insertAt = Math.min(Math.max(position, 1), withoutRelease.length + 1);
+    return [
+      ...withoutRelease.slice(0, insertAt - 1),
+      albumId,
+      ...withoutRelease.slice(insertAt - 1),
+    ];
+  });
+}
+
 export async function unrank(
   store: RankingStore,
   userId: string,
   albumId: string,
 ): Promise<RankingEntry[]> {
-  for (let attempt = 1; attempt <= UNRANK_REPLACE_ATTEMPTS; attempt++) {
-    const current = await loadRanking(store, userId);
-    const remaining = current
+  return replaceRanking(store, userId, (current) =>
+    current
       .filter((entry) => entry.albumId !== albumId)
-      .map((entry) => entry.albumId);
+      .map((entry) => entry.albumId),
+  );
+}
+
+async function replaceRanking(
+  store: RankingStore,
+  userId: string,
+  nextAlbumIds: (current: RankingEntry[]) => string[],
+): Promise<RankingEntry[]> {
+  for (let attempt = 1; attempt <= RANKING_REPLACE_ATTEMPTS; attempt++) {
+    const current = await loadRanking(store, userId);
 
     try {
       await store.replace(
         userId,
-        remaining,
+        nextAlbumIds(current),
         current.map((entry) => entry.albumId),
       );
       return loadRanking(store, userId);
     } catch (error) {
       if (
         !(error instanceof RankingConflictError) ||
-        attempt === UNRANK_REPLACE_ATTEMPTS
+        attempt === RANKING_REPLACE_ATTEMPTS
       ) {
         throw error;
       }

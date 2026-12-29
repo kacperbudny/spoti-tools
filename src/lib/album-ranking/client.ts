@@ -52,6 +52,17 @@ export async function unrankRelease(albumId: string): Promise<void> {
   );
 }
 
+export async function placeRelease(
+  albumId: string,
+  position: number,
+): Promise<void> {
+  await rankingMutation(() =>
+    http.post("/api/album-ranking/place", {
+      json: { albumId, position },
+    }),
+  );
+}
+
 const rankedSlotSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("available"),

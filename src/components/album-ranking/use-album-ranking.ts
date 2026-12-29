@@ -1,44 +1,26 @@
 "use client";
 
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import type { HeldRelease } from "@/components/album-ranking/held-release";
+import {
+  RANKED_PAGE_QUERY_PREFIX,
+  rankedPageQueryKey,
+  useRankedPage,
+} from "@/components/album-ranking/use-ranked-page";
+import { useRankingDrag } from "@/components/album-ranking/use-ranking-drag";
+import { useRankingWrites } from "@/components/album-ranking/use-ranking-writes";
+import { useUnrankedPages } from "@/components/album-ranking/use-unranked-pages";
 import {
   AlbumRankingError,
-  fetchLibraryPage,
-  fetchRankedPage,
   fetchRankingIds,
-  unrankRelease,
+  type RankedPageResponse,
 } from "@/lib/album-ranking/client";
-import {
-  createLibraryPageCache,
-  type LibraryPageCache,
-  type RankingStore,
-  type SpotifyLibrarySource,
-  type UnrankedCursor,
-  type UnrankedPage,
-  unrankedPage,
-} from "@/lib/album-ranking/ranking";
+import type { RankedSlot } from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
-import {
-  type AlbumType,
-  type AlbumTypeSelection,
-  DEFAULT_ALBUM_TYPE_SELECTION,
-  hasSelectedAlbumType,
-  toggleAlbumType,
-} from "@/lib/random-album/album-types";
-
-const RANKED_PAGE_QUERY_PREFIX = ["album-ranking", "ranked-page"] as const;
-const UNRANKED_PAGES_QUERY_PREFIX = [
-  "album-ranking",
-  "unranked-pages",
-] as const;
-const UNRANK_MUTATION_SCOPE = { id: "album-ranking-unrank" } as const;
+import type { Album } from "@/lib/random-album/album";
+import type { AlbumType } from "@/lib/random-album/album-types";
 
 export type AlbumRankingView = "ranked" | "unranked";
 
@@ -46,59 +28,135 @@ export function useAlbumRanking() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [view, setView] = useState<AlbumRankingView>("ranked");
-  const [page, setPage] = useState(1);
-  const [pageError, setPageError] = useState<unknown>(null);
-  const lastSuccessfulPageRef = useRef(1);
+  const [holder, setHolder] = useState<HeldRelease | null>(null);
+  const [holderSyncError, setHolderSyncError] = useState<unknown>(null);
+  const holderRef = useRef<HeldRelease | null>(null);
+  const holderSyncGenerationRef = useRef(0);
 
-  const [unrankedSelection, setUnrankedSelection] =
-    useState<AlbumTypeSelection>(DEFAULT_ALBUM_TYPE_SELECTION);
-  const [unrankedPageIndex, setUnrankedPageIndex] = useState(0);
-  const libraryCacheRef = useRef<LibraryPageCache>(createLibraryPageCache());
-  const rankingIdsRef = useRef<string[] | null>(null);
-  const rankingIdsGenerationRef = useRef(0);
+  const ranked = useRankedPage(view === "ranked");
+  const unranked = useUnrankedPages(view === "unranked");
 
-  const rankedPageQuery = useQuery({
-    queryKey: rankedPageQueryKey(page),
-    queryFn: () => fetchRankedPage(page),
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
-    retry: false,
-    enabled: view === "ranked",
-  });
+  function updateHolder(
+    next:
+      | HeldRelease
+      | null
+      | ((current: HeldRelease | null) => HeldRelease | null),
+  ) {
+    const resolved =
+      typeof next === "function" ? next(holderRef.current) : next;
+    holderRef.current = resolved;
+    setHolder(resolved);
+  }
 
-  const unrankedPagesQuery = useInfiniteQuery({
-    queryKey: unrankedPagesQueryKey(unrankedSelection),
-    queryFn: ({ pageParam }) =>
-      loadUnrankedDisplayPage({
-        cursor: pageParam,
-        types: unrankedSelection,
-        libraryCache: libraryCacheRef.current,
-        rankingIdsRef,
-        rankingIdsGenerationRef,
-      }),
-    initialPageParam: null as UnrankedCursor | null,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
-    retry: false,
-    enabled: view === "unranked",
-  });
+  async function syncOffPageHolderRank(writeGeneration: number) {
+    if (holderSyncGenerationRef.current !== writeGeneration) {
+      return;
+    }
 
-  const unrankMutation = useMutation({
-    mutationFn: (albumId: string) => unrankRelease(albumId),
-    scope: UNRANK_MUTATION_SCOPE,
-    onSettled: async (_data, error) => {
-      if (error instanceof SessionDeadError) {
+    const held = holderRef.current;
+    if (!held || held.rank === null) {
+      return;
+    }
+
+    const currentPageData = queryClient.getQueryData<RankedPageResponse>(
+      rankedPageQueryKey(ranked.page),
+    );
+    const onCurrentPage = currentPageData?.slots.find(
+      (slot) => slot.albumId === held.albumId,
+    );
+    if (onCurrentPage) {
+      updateHolder((current) =>
+        current?.albumId === held.albumId && current.rank !== onCurrentPage.rank
+          ? { ...current, rank: onCurrentPage.rank }
+          : current,
+      );
+      return;
+    }
+
+    try {
+      const { albumIds } = await fetchRankingIds();
+      if (holderSyncGenerationRef.current !== writeGeneration) {
         return;
       }
+      const index = albumIds.indexOf(held.albumId);
+      const nextRank = index >= 0 ? index + 1 : null;
+      updateHolder((current) =>
+        current?.albumId === held.albumId && current.rank !== nextRank
+          ? { ...current, rank: nextRank }
+          : current,
+      );
+    } catch (error) {
+      if (error instanceof SessionDeadError) {
+        setHolderSyncError(error);
+      }
+    }
+  }
 
-      rankingIdsGenerationRef.current += 1;
-      rankingIdsRef.current = null;
-      setUnrankedPageIndex(0);
-      await Promise.all([
-        queryClient.resetQueries({ queryKey: RANKED_PAGE_QUERY_PREFIX }),
-        queryClient.resetQueries({ queryKey: UNRANKED_PAGES_QUERY_PREFIX }),
-      ]);
+  async function reloadRankingVisit(error: unknown, writeGeneration: number) {
+    if (error instanceof SessionDeadError) {
+      return;
+    }
+
+    unranked.forgetVisitRanking();
+    queryClient.removeQueries({
+      predicate: (query) =>
+        query.queryKey[0] === RANKED_PAGE_QUERY_PREFIX[0] &&
+        query.queryKey[1] === RANKED_PAGE_QUERY_PREFIX[1] &&
+        query.queryKey[2] !== ranked.page,
+    });
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: rankedPageQueryKey(ranked.page),
+      }),
+      unranked.resetPages(),
+    ]);
+    await syncOffPageHolderRank(writeGeneration);
+  }
+
+  const currentSlots = ranked.data?.slots ?? [];
+  const resolvedHolder = resolveHolderRank(holder, currentSlots);
+
+  const writes = useRankingWrites({
+    page: ranked.page,
+    holder: resolvedHolder,
+    onWriteStart: () => {
+      holderSyncGenerationRef.current += 1;
+      return holderSyncGenerationRef.current;
+    },
+    onUnrankOptimistic: (albumId, removedRank, previousSlots) => {
+      const current = holderRef.current;
+      if (!current || current.albumId === albumId) {
+        return null;
+      }
+      const baseRank = currentHolderRank(current, previousSlots);
+      if (baseRank === null || removedRank >= baseRank) {
+        return null;
+      }
+      updateHolder({ ...current, rank: baseRank - 1 });
+      return current.albumId;
+    },
+    onUnrankRollback: (albumId) => {
+      updateHolder((current) =>
+        current?.albumId === albumId && current.rank !== null
+          ? { ...current, rank: current.rank + 1 }
+          : current,
+      );
+    },
+    onPlaced: (albumId) => {
+      updateHolder((current) =>
+        current?.albumId === albumId ? null : current,
+      );
+    },
+    reloadVisit: reloadRankingVisit,
+  });
+
+  const drag = useRankingDrag({
+    slots: currentSlots,
+    holder: resolvedHolder,
+    rankingWritePending: writes.pending,
+    place: writes.place,
+    holdSlot: (slot) => {
+      updateHolder(heldFromSlot(slot));
     },
   });
 
@@ -108,32 +166,12 @@ export function useAlbumRanking() {
     };
   }, [queryClient]);
 
-  useEffect(() => {
-    const loadedPage = rankedPageQuery.data?.page;
-    if (loadedPage !== undefined) {
-      lastSuccessfulPageRef.current = loadedPage;
-      if (loadedPage !== page) {
-        setPage(loadedPage);
-      }
-    }
-  }, [page, rankedPageQuery.data?.page]);
-
-  useEffect(() => {
-    if (!rankedPageQuery.isError) {
-      return;
-    }
-
-    setPageError(rankedPageQuery.error);
-    if (page !== lastSuccessfulPageRef.current) {
-      setPage(lastSuccessfulPageRef.current);
-    }
-  }, [page, rankedPageQuery.error, rankedPageQuery.isError]);
-
   const sessionDead =
-    pageError instanceof SessionDeadError ||
-    rankedPageQuery.error instanceof SessionDeadError ||
-    unrankMutation.error instanceof SessionDeadError ||
-    unrankedPagesQuery.error instanceof SessionDeadError;
+    ranked.error instanceof SessionDeadError ||
+    writes.unrankError instanceof SessionDeadError ||
+    writes.placeError instanceof SessionDeadError ||
+    unranked.error instanceof SessionDeadError ||
+    holderSyncError instanceof SessionDeadError;
 
   useEffect(() => {
     if (sessionDead) {
@@ -141,95 +179,85 @@ export function useAlbumRanking() {
     }
   }, [router, sessionDead]);
 
-  const unrankedPages = unrankedPagesQuery.data?.pages ?? [];
-  const currentUnrankedPage = unrankedPages[unrankedPageIndex] ?? null;
-  const loadedNextUnrankedPage = unrankedPages[unrankedPageIndex + 1];
-  const canGoToNextUnranked =
-    (loadedNextUnrankedPage !== undefined &&
-      loadedNextUnrankedPage.albums.length > 0) ||
-    (unrankedPageIndex === unrankedPages.length - 1 &&
-      unrankedPagesQuery.hasNextPage);
+  const rankedPage = ranked.data
+    ? {
+        ...ranked.data,
+        slots: drag.previewSlots ?? ranked.data.slots,
+      }
+    : null;
 
   return {
     view,
-    rankedPage: rankedPageQuery.data ?? null,
-    unrankedPage: currentUnrankedPage,
-    unrankedSelection,
+    rankedPage,
+    unrankedPage: unranked.page,
+    unrankedSelection: unranked.selection,
+    holder: resolvedHolder,
+    draggingId: drag.draggingId,
+    placeHereGaps: visiblePlaceHereGaps(
+      resolvedHolder,
+      currentSlots,
+      drag.draggingId,
+    ),
     errorMessage: rankingErrorMessage(
       sessionDead
         ? null
         : view === "ranked"
-          ? (pageError ?? rankedPageQuery.error ?? unrankMutation.error)
-          : unrankedPagesQuery.error,
+          ? (ranked.error ?? writes.unrankError ?? writes.placeError)
+          : (unranked.error ?? writes.placeError),
     ),
-    isLoading:
-      view === "ranked"
-        ? rankedPageQuery.isPending
-        : unrankedPagesQuery.isPending || unrankedPagesQuery.isFetching,
-    unrankingId: unrankMutation.isPending
-      ? (unrankMutation.variables ?? null)
-      : null,
-    unrankedPageNumber: unrankedPageIndex + 1,
-    canGoToPreviousUnranked: unrankedPageIndex > 0,
-    canGoToNextUnranked,
+    isLoading: view === "ranked" ? ranked.isPending : unranked.isLoading,
+    rankingWritePending: writes.pending,
+    unrankingId: writes.unrankingId,
+    unrankedPageNumber: unranked.pageNumber,
+    canGoToPreviousUnranked: unranked.canGoToPrevious,
+    canGoToNextUnranked: unranked.canGoToNext,
     handleUnrank: (albumId: string) => {
-      unrankMutation.mutate(albumId);
+      updateHolder((current) =>
+        current?.albumId === albumId ? null : current,
+      );
+      writes.unrank(albumId);
     },
+    handleRank: (album: Album) => {
+      updateHolder(heldFromAlbum(album));
+    },
+    handleHoldRanked: (slot: RankedSlot) => {
+      updateHolder(heldFromSlot(slot));
+    },
+    handleClearHolder: () => {
+      updateHolder(null);
+    },
+    handlePlaceHere: (gapIndex: number) => {
+      if (!resolvedHolder || writes.pending) {
+        return;
+      }
+      writes.place(
+        resolvedHolder.albumId,
+        positionForGap(gapIndex, currentSlots, resolvedHolder.rank),
+      );
+    },
+    handleDragOverSlot: drag.overSlot,
+    handleDropReorder: drag.dropReorder,
+    handleDropOnHolder: drag.dropOnHolder,
+    handleDragStart: drag.start,
+    handleDragEnd: drag.end,
     handlePageChange: (nextPage: number) => {
-      setPageError(null);
-      setPage(nextPage);
+      if (resolvedHolder !== holder) {
+        updateHolder(resolvedHolder);
+      }
+      ranked.changePage(nextPage);
     },
     handleViewChange: (nextView: AlbumRankingView) => {
-      if (nextView === "unranked" && unrankedPagesQuery.isError) {
-        setUnrankedPageIndex(0);
-        void unrankedPagesQuery.refetch();
+      if (nextView === "unranked") {
+        unranked.retryIfError();
       }
       setView(nextView);
     },
     handleUnrankedTypeToggle: (type: AlbumType) => {
-      const next = toggleAlbumType(unrankedSelection, type);
-      if (!hasSelectedAlbumType(next)) {
-        return;
-      }
-
-      setUnrankedSelection(next);
-      setUnrankedPageIndex(0);
+      unranked.toggleType(type);
     },
-    handleUnrankedPrevious: () => {
-      if (unrankedPageIndex > 0) {
-        setUnrankedPageIndex(unrankedPageIndex - 1);
-      }
-    },
-    handleUnrankedNext: () => {
-      if (loadedNextUnrankedPage && loadedNextUnrankedPage.albums.length > 0) {
-        setUnrankedPageIndex(unrankedPageIndex + 1);
-        return;
-      }
-
-      if (
-        unrankedPageIndex < unrankedPages.length - 1 ||
-        !unrankedPagesQuery.hasNextPage ||
-        unrankedPagesQuery.isFetching
-      ) {
-        return;
-      }
-
-      void unrankedPagesQuery.fetchNextPage().then((result) => {
-        const nextPage = result.data?.pages[unrankedPageIndex + 1];
-        if (nextPage && nextPage.albums.length > 0) {
-          setUnrankedPageIndex(unrankedPageIndex + 1);
-        }
-      });
-    },
+    handleUnrankedPrevious: unranked.goToPrevious,
+    handleUnrankedNext: unranked.goToNext,
   };
-}
-
-function rankedPageQueryKey(page: number) {
-  return [...RANKED_PAGE_QUERY_PREFIX, page] as const;
-}
-
-function unrankedPagesQueryKey(selection: AlbumTypeSelection) {
-  return [...UNRANKED_PAGES_QUERY_PREFIX, selection] as const;
 }
 
 function rankingErrorMessage(error: unknown): string | null {
@@ -244,71 +272,106 @@ function rankingErrorMessage(error: unknown): string | null {
   return "Something went wrong. Try again.";
 }
 
-async function loadUnrankedDisplayPage({
-  cursor,
-  types,
-  libraryCache,
-  rankingIdsRef,
-  rankingIdsGenerationRef,
-}: {
-  cursor: UnrankedCursor | null;
-  types: AlbumTypeSelection;
-  libraryCache: LibraryPageCache;
-  rankingIdsRef: { current: string[] | null };
-  rankingIdsGenerationRef: { current: number };
-}): Promise<UnrankedPage> {
-  const rankingIds = await loadVisitRankingIds(
-    rankingIdsRef,
-    rankingIdsGenerationRef,
-  );
-  return unrankedPage(
-    rankingIdsStore(rankingIds),
-    visitLibrarySource(),
-    "visit",
-    {
-      types,
-      cursor,
-      cache: libraryCache,
-    },
-  );
-}
-
-async function loadVisitRankingIds(
-  rankingIdsRef: {
-    current: string[] | null;
-  },
-  rankingIdsGenerationRef: { current: number },
-) {
-  if (rankingIdsRef.current) {
-    return rankingIdsRef.current;
-  }
-
-  const generation = rankingIdsGenerationRef.current;
-  const ranking = await fetchRankingIds();
-  if (rankingIdsGenerationRef.current === generation) {
-    rankingIdsRef.current = ranking.albumIds;
-  }
-  return ranking.albumIds;
-}
-
-function rankingIdsStore(albumIds: string[]): RankingStore {
+function heldFromAlbum(album: Album): HeldRelease {
   return {
-    async load() {
-      return albumIds.map((albumId, index) => ({
-        albumId,
-        position: index + 1,
-      }));
-    },
-    async replace() {
-      throw new Error("Ranking writes stay on the server.");
-    },
+    albumId: album.id,
+    title: album.title,
+    artists: album.artists,
+    coverUrl: album.coverUrl,
+    listenUrl: album.listenUrl,
+    rank: null,
+    year: album.year,
+    type: album.type,
+    inLibrary: true,
   };
 }
 
-function visitLibrarySource(): SpotifyLibrarySource {
+function heldFromSlot(slot: RankedSlot): HeldRelease {
+  if (slot.kind === "available") {
+    return {
+      albumId: slot.albumId,
+      title: slot.title,
+      artists: slot.artists,
+      coverUrl: slot.coverUrl,
+      listenUrl: slot.listenUrl,
+      rank: slot.rank,
+      year: slot.year,
+      type: slot.type,
+      inLibrary: slot.inLibrary,
+    };
+  }
+
   return {
-    getSavedAlbumsPage(offset) {
-      return fetchLibraryPage(offset);
-    },
+    albumId: slot.albumId,
+    title: null,
+    artists: [],
+    listenUrl: slot.listenUrl,
+    rank: slot.rank,
+    year: null,
+    type: null,
+    inLibrary: slot.inLibrary,
   };
+}
+
+function resolveHolderRank(
+  holder: HeldRelease | null,
+  slots: RankedSlot[],
+): HeldRelease | null {
+  if (!holder) {
+    return null;
+  }
+
+  const rank = currentHolderRank(holder, slots);
+  return rank !== holder.rank ? { ...holder, rank } : holder;
+}
+
+function currentHolderRank(
+  holder: HeldRelease | null,
+  slots: RankedSlot[],
+): number | null {
+  if (!holder) {
+    return null;
+  }
+
+  return (
+    slots.find((slot) => slot.albumId === holder.albumId)?.rank ?? holder.rank
+  );
+}
+
+function positionForGap(
+  gapIndex: number,
+  slots: RankedSlot[],
+  movingRank: number | null,
+): number {
+  const targetRank =
+    gapIndex < slots.length
+      ? (slots[gapIndex]?.rank ?? 1)
+      : (slots[slots.length - 1]?.rank ?? 0) + 1;
+
+  if (movingRank !== null && movingRank < targetRank) {
+    return targetRank - 1;
+  }
+
+  return targetRank;
+}
+
+function visiblePlaceHereGaps(
+  holder: HeldRelease | null,
+  slots: RankedSlot[],
+  draggingId: string | null,
+): number[] {
+  if (!holder || draggingId !== null) {
+    return [];
+  }
+
+  const holderRank = currentHolderRank(holder, slots);
+  const gaps: number[] = [];
+  for (let gapIndex = 0; gapIndex <= slots.length; gapIndex += 1) {
+    const position = positionForGap(gapIndex, slots, holderRank);
+    if (holderRank !== null && position === holderRank) {
+      continue;
+    }
+    gaps.push(gapIndex);
+  }
+  return gaps;
 }
