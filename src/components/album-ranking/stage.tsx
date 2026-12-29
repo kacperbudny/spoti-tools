@@ -367,7 +367,7 @@ function RankedView({
           <p className="text-sm text-muted-foreground">
             Nothing in the ranking yet.
           </p>
-          {holder && placeHereGaps.includes(0) ? (
+          {holder && (placeHereGaps.includes(0) || draggingId !== null) ? (
             <PlaceGap
               disabled={rankingWritePending}
               onPlace={() => onPlaceHere(0)}
@@ -820,16 +820,23 @@ function DragGhost({
   holder: HeldRelease | null;
   pointer: { x: number; y: number };
 }) {
-  const title =
-    slot?.kind === "available"
+  const title = slot
+    ? slot.kind === "available"
       ? slot.title
-      : (holder?.title ?? "Spotify is not serving this release.");
-  const artists =
-    slot?.kind === "available" ? slot.artists : (holder?.artists ?? []);
-  const coverUrl =
-    slot?.kind === "available" ? slot.coverUrl : holder?.coverUrl;
-  const listenUrl = slot?.listenUrl ?? holder?.listenUrl ?? null;
-  const rank = slot?.rank ?? holder?.rank ?? null;
+      : "Spotify is not serving this release."
+    : (holder?.title ?? "Spotify is not serving this release.");
+  const artists = slot
+    ? slot.kind === "available"
+      ? slot.artists
+      : []
+    : (holder?.artists ?? []);
+  const coverUrl = slot
+    ? slot.kind === "available"
+      ? slot.coverUrl
+      : undefined
+    : holder?.coverUrl;
+  const listenUrl = slot ? slot.listenUrl : (holder?.listenUrl ?? null);
+  const rank = slot ? slot.rank : (holder?.rank ?? null);
 
   return (
     <div
