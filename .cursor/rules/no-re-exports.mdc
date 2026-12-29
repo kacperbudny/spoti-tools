@@ -1,0 +1,10 @@
+---
+description: Import types, constants, and helpers from the module that defines them; do not re-export another module's symbols
+alwaysApply: true
+---
+
+# No re-exports
+
+Import a type, constant, or helper from the module that defines it. Do not re-export another module's symbols (`export { Foo } from "./foo"`, `export type { Foo }`).
+
+See `docs/agents/architecture.md`.

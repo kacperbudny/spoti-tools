@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { HeldRelease } from "@/components/album-ranking/held-release";
 import type {
   AlbumRankingView,
-  HeldRelease,
   useAlbumRanking,
 } from "@/components/album-ranking/use-album-ranking";
 import { DEFAULT_ALBUM_TYPE_SELECTION } from "@/lib/random-album/album-types";

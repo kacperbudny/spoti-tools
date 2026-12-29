@@ -14,3 +14,4 @@ Standards review reads this file and every path under Sources. A rule in a liste
 - `docs/agents/browser.md`
 - `CONTEXT.md`
 - `.cursor/rules/zod-boundaries.mdc`
+- `.cursor/rules/no-re-exports.mdc`

@@ -10,6 +10,8 @@ Colocate whenever possible: keep code in the module that uses it. A small error 
 
 Extract to its own file or a shared location (`src/lib/<area>/`, `src/hooks/`) only when it is reused by multiple unrelated modules or the file becomes hard to read. Tests sit next to the file they test.
 
+Import a type, constant, or helper from the module that defines it. Do not re-export another module's symbols (`export { Foo } from "./foo"`, `export type { Foo }`).
+
 ## External APIs
 
 Keep each external HTTP API in its own module under `src/lib/<vendor>/`: the client, vendor types, and mapping into app types. Feature code (`src/lib/<feature>/`) imports that module when it needs the vendor.
