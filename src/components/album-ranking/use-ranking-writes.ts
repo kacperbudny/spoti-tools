@@ -19,13 +19,23 @@ import { RANKED_PAGE_SIZE, type RankedSlot } from "@/lib/album-ranking/ranking";
 export function useRankingWrites({
   page,
   holder,
+  onWriteStart,
+  onUnrankOptimistic,
+  onUnrankRollback,
   onPlaced,
   reloadVisit,
 }: {
   page: number;
   holder: HeldRelease | null;
+  onWriteStart: () => number;
+  onUnrankOptimistic: (
+    albumId: string,
+    removedRank: number,
+    previousSlots: RankedSlot[],
+  ) => string | null;
+  onUnrankRollback: (albumId: string) => void;
   onPlaced: (albumId: string) => void;
-  reloadVisit: (error: unknown) => Promise<void>;
+  reloadVisit: (error: unknown, writeGeneration: number) => Promise<void>;
 }) {
   const queryClient = useQueryClient();
 
@@ -33,24 +43,38 @@ export function useRankingWrites({
     mutationFn: (albumId: string) => unrankRelease(albumId),
     scope: RANKING_WRITE_SCOPE,
     onMutate: async (albumId) => {
+      const writeGeneration = onWriteStart();
       const queryKey = rankedPageQueryKey(page);
       await queryClient.cancelQueries({ queryKey: RANKED_PAGE_QUERY_PREFIX });
       const previous = queryClient.getQueryData<RankedPageResponse>(queryKey);
+      let shiftedHolderAlbumId: string | null = null;
       if (previous) {
+        const removedRank =
+          previous.slots.find((slot) => slot.albumId === albumId)?.rank ?? null;
         queryClient.setQueryData(
           queryKey,
           rankedPageAfterUnrank(previous, albumId),
         );
+        if (removedRank !== null) {
+          shiftedHolderAlbumId = onUnrankOptimistic(
+            albumId,
+            removedRank,
+            previous.slots,
+          );
+        }
       }
-      return { previous, queryKey };
+      return { previous, queryKey, shiftedHolderAlbumId, writeGeneration };
     },
     onError: (_error, _albumId, context) => {
       if (context?.previous) {
         queryClient.setQueryData(context.queryKey, context.previous);
       }
+      if (context?.shiftedHolderAlbumId) {
+        onUnrankRollback(context.shiftedHolderAlbumId);
+      }
     },
-    onSettled: async (_data, error) => {
-      await reloadVisit(error);
+    onSettled: async (_data, error, _albumId, context) => {
+      await reloadVisit(error, context?.writeGeneration ?? 0);
     },
   });
 
@@ -64,6 +88,7 @@ export function useRankingWrites({
     }) => placeRelease(albumId, position),
     scope: RANKING_WRITE_SCOPE,
     onMutate: async ({ albumId, position }) => {
+      const writeGeneration = onWriteStart();
       const queryKey = rankedPageQueryKey(page);
       await queryClient.cancelQueries({ queryKey: RANKED_PAGE_QUERY_PREFIX });
       const previous = queryClient.getQueryData<RankedPageResponse>(queryKey);
@@ -87,7 +112,7 @@ export function useRankingWrites({
           ),
         );
       }
-      return { previous, queryKey };
+      return { previous, queryKey, writeGeneration };
     },
     onError: (_error, _variables, context) => {
       if (context?.previous) {
@@ -97,8 +122,8 @@ export function useRankingWrites({
     onSuccess: (_data, variables) => {
       onPlaced(variables.albumId);
     },
-    onSettled: async (_data, error) => {
-      await reloadVisit(error);
+    onSettled: async (_data, error, _variables, context) => {
+      await reloadVisit(error, context?.writeGeneration ?? 0);
     },
   });
 

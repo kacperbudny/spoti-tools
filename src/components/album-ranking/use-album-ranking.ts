@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HeldRelease } from "@/components/album-ranking/held-release";
 import {
   RANKED_PAGE_QUERY_PREFIX,
@@ -12,7 +12,11 @@ import {
 import { useRankingDrag } from "@/components/album-ranking/use-ranking-drag";
 import { useRankingWrites } from "@/components/album-ranking/use-ranking-writes";
 import { useUnrankedPages } from "@/components/album-ranking/use-unranked-pages";
-import { AlbumRankingError } from "@/lib/album-ranking/client";
+import {
+  AlbumRankingError,
+  fetchRankingIds,
+  type RankedPageResponse,
+} from "@/lib/album-ranking/client";
 import type { RankedSlot } from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
@@ -25,11 +29,70 @@ export function useAlbumRanking() {
   const queryClient = useQueryClient();
   const [view, setView] = useState<AlbumRankingView>("ranked");
   const [holder, setHolder] = useState<HeldRelease | null>(null);
+  const [holderSyncError, setHolderSyncError] = useState<unknown>(null);
+  const holderRef = useRef<HeldRelease | null>(null);
+  const holderSyncGenerationRef = useRef(0);
 
   const ranked = useRankedPage(view === "ranked");
   const unranked = useUnrankedPages(view === "unranked");
 
-  async function reloadRankingVisit(error: unknown) {
+  function updateHolder(
+    next:
+      | HeldRelease
+      | null
+      | ((current: HeldRelease | null) => HeldRelease | null),
+  ) {
+    const resolved =
+      typeof next === "function" ? next(holderRef.current) : next;
+    holderRef.current = resolved;
+    setHolder(resolved);
+  }
+
+  async function syncOffPageHolderRank(writeGeneration: number) {
+    if (holderSyncGenerationRef.current !== writeGeneration) {
+      return;
+    }
+
+    const held = holderRef.current;
+    if (!held || held.rank === null) {
+      return;
+    }
+
+    const currentPageData = queryClient.getQueryData<RankedPageResponse>(
+      rankedPageQueryKey(ranked.page),
+    );
+    const onCurrentPage = currentPageData?.slots.find(
+      (slot) => slot.albumId === held.albumId,
+    );
+    if (onCurrentPage) {
+      updateHolder((current) =>
+        current?.albumId === held.albumId && current.rank !== onCurrentPage.rank
+          ? { ...current, rank: onCurrentPage.rank }
+          : current,
+      );
+      return;
+    }
+
+    try {
+      const { albumIds } = await fetchRankingIds();
+      if (holderSyncGenerationRef.current !== writeGeneration) {
+        return;
+      }
+      const index = albumIds.indexOf(held.albumId);
+      const nextRank = index >= 0 ? index + 1 : null;
+      updateHolder((current) =>
+        current?.albumId === held.albumId && current.rank !== nextRank
+          ? { ...current, rank: nextRank }
+          : current,
+      );
+    } catch (error) {
+      if (error instanceof SessionDeadError) {
+        setHolderSyncError(error);
+      }
+    }
+  }
+
+  async function reloadRankingVisit(error: unknown, writeGeneration: number) {
     if (error instanceof SessionDeadError) {
       return;
     }
@@ -47,26 +110,53 @@ export function useAlbumRanking() {
       }),
       unranked.resetPages(),
     ]);
+    await syncOffPageHolderRank(writeGeneration);
   }
+
+  const currentSlots = ranked.data?.slots ?? [];
+  const resolvedHolder = resolveHolderRank(holder, currentSlots);
 
   const writes = useRankingWrites({
     page: ranked.page,
-    holder,
+    holder: resolvedHolder,
+    onWriteStart: () => {
+      holderSyncGenerationRef.current += 1;
+      return holderSyncGenerationRef.current;
+    },
+    onUnrankOptimistic: (albumId, removedRank, previousSlots) => {
+      const current = holderRef.current;
+      if (!current || current.albumId === albumId) {
+        return null;
+      }
+      const baseRank = currentHolderRank(current, previousSlots);
+      if (baseRank === null || removedRank >= baseRank) {
+        return null;
+      }
+      updateHolder({ ...current, rank: baseRank - 1 });
+      return current.albumId;
+    },
+    onUnrankRollback: (albumId) => {
+      updateHolder((current) =>
+        current?.albumId === albumId && current.rank !== null
+          ? { ...current, rank: current.rank + 1 }
+          : current,
+      );
+    },
     onPlaced: (albumId) => {
-      setHolder((current) => (current?.albumId === albumId ? null : current));
+      updateHolder((current) =>
+        current?.albumId === albumId ? null : current,
+      );
     },
     reloadVisit: reloadRankingVisit,
   });
 
-  const currentSlots = ranked.data?.slots ?? [];
-  const resolvedHolder = resolveHolderRank(holder, currentSlots);
   const drag = useRankingDrag({
     slots: currentSlots,
     holder: resolvedHolder,
     rankingWritePending: writes.pending,
     place: writes.place,
     holdSlot: (slot) => {
-      setHolder(heldFromSlot(slot));
+      updateHolder(heldFromSlot(slot));
     },
   });
 
@@ -80,7 +170,8 @@ export function useAlbumRanking() {
     ranked.error instanceof SessionDeadError ||
     writes.unrankError instanceof SessionDeadError ||
     writes.placeError instanceof SessionDeadError ||
-    unranked.error instanceof SessionDeadError;
+    unranked.error instanceof SessionDeadError ||
+    holderSyncError instanceof SessionDeadError;
 
   useEffect(() => {
     if (sessionDead) {
@@ -121,17 +212,19 @@ export function useAlbumRanking() {
     canGoToPreviousUnranked: unranked.canGoToPrevious,
     canGoToNextUnranked: unranked.canGoToNext,
     handleUnrank: (albumId: string) => {
-      setHolder((current) => (current?.albumId === albumId ? null : current));
+      updateHolder((current) =>
+        current?.albumId === albumId ? null : current,
+      );
       writes.unrank(albumId);
     },
     handleRank: (album: Album) => {
-      setHolder(heldFromAlbum(album));
+      updateHolder(heldFromAlbum(album));
     },
     handleHoldRanked: (slot: RankedSlot) => {
-      setHolder(heldFromSlot(slot));
+      updateHolder(heldFromSlot(slot));
     },
     handleClearHolder: () => {
-      setHolder(null);
+      updateHolder(null);
     },
     handlePlaceHere: (gapIndex: number) => {
       if (!resolvedHolder || writes.pending) {
@@ -149,7 +242,7 @@ export function useAlbumRanking() {
     handleDragEnd: drag.end,
     handlePageChange: (nextPage: number) => {
       if (resolvedHolder !== holder) {
-        setHolder(resolvedHolder);
+        updateHolder(resolvedHolder);
       }
       ranked.changePage(nextPage);
     },
