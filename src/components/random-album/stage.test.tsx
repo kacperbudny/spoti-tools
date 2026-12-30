@@ -54,6 +54,9 @@ describe("RandomAlbumStage", () => {
     expect(
       screen.getByRole("link", { name: "Place" }).getAttribute("href"),
     ).toBe("/app/album-ranking?hold=night-drive");
+    expect(screen.getByRole("link", { name: "Place" }).textContent).toContain(
+      "Unranked",
+    );
     expect(screen.queryByRole("link", { name: "Move in ranking" })).toBeNull();
     expect(screen.getByRole("switch", { name: "Album" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Single/EP" })).toBeTruthy();
@@ -116,6 +119,9 @@ describe("RandomAlbumStage", () => {
         .getByRole("link", { name: "Move in ranking" })
         .getAttribute("href"),
     ).toBe("/app/album-ranking?hold=night-drive");
+    expect(
+      screen.getByRole("link", { name: "Move in ranking" }).textContent,
+    ).toContain("Ranked, place 3");
     expect(screen.queryByRole("link", { name: "Place" })).toBeNull();
     expect(screen.getByRole("button", { name: "Re-shuffle" })).toBeTruthy();
   });

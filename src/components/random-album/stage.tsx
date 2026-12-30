@@ -1,7 +1,6 @@
 "use client";
 
 import { Disc3 } from "lucide-react";
-import Link from "next/link";
 import { AlbumPick } from "@/components/random-album/album-pick";
 import { useRandomAlbum } from "@/components/random-album/use-random-album";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -121,7 +120,11 @@ export function RandomAlbumStage({
 
       {currentPick ? (
         <div className="flex flex-col gap-6">
-          <AlbumPick album={currentPick} rankedPlace={rankedPlace} />
+          <AlbumPick
+            album={currentPick}
+            rankedPlace={rankedPlace}
+            holdHref={albumRankingHoldHref(currentPick.id)}
+          />
           <div className="flex flex-col gap-2">
             <a
               href={currentPick.listenUrl}
@@ -131,15 +134,6 @@ export function RandomAlbumStage({
             >
               Listen on Spotify
             </a>
-            <Link
-              href={albumRankingHoldHref(currentPick.id)}
-              className={cn(
-                buttonVariants({ variant: "outline", size: "lg" }),
-                "h-12 w-full",
-              )}
-            >
-              {rankedPlace ? "Move in ranking" : "Place"}
-            </Link>
             <Button
               type="button"
               variant="ghost"

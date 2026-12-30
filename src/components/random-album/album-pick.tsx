@@ -1,4 +1,5 @@
-import { ListOrdered } from "lucide-react";
+import { ChevronRight, ListOrdered } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,9 +9,10 @@ import { cn } from "@/lib/utils";
 type AlbumPickProps = {
   album: Album;
   rankedPlace: number | null;
+  holdHref: string;
 };
 
-export function AlbumPick({ album, rankedPlace }: AlbumPickProps) {
+export function AlbumPick({ album, rankedPlace, holdHref }: AlbumPickProps) {
   return (
     <div className="flex flex-col gap-4">
       {album.coverUrl ? (
@@ -21,12 +23,7 @@ export function AlbumPick({ album, rankedPlace }: AlbumPickProps) {
         />
       ) : null}
       <div className="flex flex-col gap-2">
-        {rankedPlace ? (
-          <Badge variant="outline" className="h-7 gap-1.5 px-2.5 text-sm">
-            <ListOrdered data-icon="inline-start" aria-hidden />
-            Ranked, place {rankedPlace}
-          </Badge>
-        ) : null}
+        <RankingHandoffBadge rankedPlace={rankedPlace} holdHref={holdHref} />
         <div className="flex flex-col gap-1">
           <h2 className="font-heading text-2xl font-medium tracking-tight">
             {album.title}
@@ -35,6 +32,39 @@ export function AlbumPick({ album, rankedPlace }: AlbumPickProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+function RankingHandoffBadge({
+  rankedPlace,
+  holdHref,
+}: {
+  rankedPlace: number | null;
+  holdHref: string;
+}) {
+  const ranked = rankedPlace !== null;
+
+  return (
+    <Badge
+      variant="outline"
+      className="h-7 cursor-pointer gap-1.5 px-2.5 text-sm hover:bg-muted"
+      render={
+        <Link
+          href={holdHref}
+          aria-label={ranked ? "Move in ranking" : "Place"}
+        />
+      }
+    >
+      {ranked ? (
+        <>
+          <ListOrdered data-icon="inline-start" aria-hidden />
+          Ranked, place {rankedPlace}
+        </>
+      ) : (
+        "Unranked"
+      )}
+      <ChevronRight data-icon="inline-end" aria-hidden />
+    </Badge>
   );
 }
 
