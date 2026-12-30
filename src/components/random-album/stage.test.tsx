@@ -51,6 +51,10 @@ describe("RandomAlbumStage", () => {
         .getAttribute("href"),
     ).toBe("https://open.spotify.com/album/night-drive");
     expect(screen.getByRole("button", { name: "Re-shuffle" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Place" }).getAttribute("href"),
+    ).toBe("/app/album-ranking?hold=night-drive");
+    expect(screen.queryByRole("link", { name: "Move in ranking" })).toBeNull();
     expect(screen.getByRole("switch", { name: "Album" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Single/EP" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Compilation" })).toBeTruthy();
@@ -107,6 +111,12 @@ describe("RandomAlbumStage", () => {
 
     expect(screen.getByText("Ranked, place 3")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Night Drive" })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Move in ranking" })
+        .getAttribute("href"),
+    ).toBe("/app/album-ranking?hold=night-drive");
+    expect(screen.queryByRole("link", { name: "Place" })).toBeNull();
     expect(screen.getByRole("button", { name: "Re-shuffle" })).toBeTruthy();
   });
 

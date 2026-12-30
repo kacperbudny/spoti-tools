@@ -1,6 +1,7 @@
 "use client";
 
 import { ListOrdered, LoaderCircle } from "lucide-react";
+import Link from "next/link";
 import {
   AlbumRankingVisitProvider,
   useAlbumRankingChrome,
@@ -13,20 +14,32 @@ import {
   UnrankedTypeFilters,
   UnrankedView,
 } from "@/components/album-ranking/unranked-view";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
-export function AlbumRankingStage() {
+export function AlbumRankingStage({
+  holdAlbumId = null,
+}: {
+  holdAlbumId?: string | null;
+}) {
   return (
-    <AlbumRankingVisitProvider>
+    <AlbumRankingVisitProvider holdAlbumId={holdAlbumId}>
       <AlbumRankingVisit />
     </AlbumRankingVisitProvider>
   );
 }
 
 function AlbumRankingVisit() {
-  const { view, isLoading, errorMessage, rankingWritePending, changeView } =
-    useAlbumRankingChrome();
+  const {
+    view,
+    isLoading,
+    errorMessage,
+    rankingWritePending,
+    pickRandomHref,
+    pickRandomDisabled,
+    changeView,
+  } = useAlbumRankingChrome();
   const ghost = useRankingDragGhost();
 
   return (
@@ -61,6 +74,18 @@ function AlbumRankingVisit() {
           >
             Unranked
           </Button>
+          {pickRandomDisabled ? (
+            <Button type="button" variant="outline" size="sm" disabled>
+              Pick random
+            </Button>
+          ) : (
+            <Link
+              href={pickRandomHref}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+            >
+              Pick random
+            </Link>
+          )}
           {rankingWritePending ? (
             <output className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle

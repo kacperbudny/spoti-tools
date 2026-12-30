@@ -15,6 +15,7 @@ export class AlbumRankingError extends Error {
 export type RankedPageResponse = z.infer<typeof rankedPageResponseSchema>;
 export type RankingIdsResponse = z.infer<typeof rankingIdsResponseSchema>;
 export type LibraryPageResponse = z.infer<typeof libraryPageResponseSchema>;
+export type HeldReleaseResponse = z.infer<typeof heldReleaseResponseSchema>;
 
 export async function fetchRankedPage(
   page: number,
@@ -41,6 +42,18 @@ export async function fetchLibraryPage(
         .get("/api/album-ranking/library-page", { searchParams: { offset } })
         .json(),
     libraryPageResponseSchema,
+  );
+}
+
+export async function fetchHeldRelease(
+  albumId: string,
+): Promise<HeldReleaseResponse> {
+  return rankingRequest(
+    () =>
+      http
+        .get("/api/album-ranking/album", { searchParams: { id: albumId } })
+        .json(),
+    heldReleaseResponseSchema,
   );
 }
 
@@ -99,6 +112,18 @@ const rankingIdsResponseSchema = z.object({
 const libraryPageResponseSchema = z.object({
   albums: z.array(albumSchema),
   nextOffset: z.number().nullable(),
+});
+
+const heldReleaseResponseSchema = z.object({
+  albumId: z.string(),
+  title: z.string(),
+  artists: z.array(z.string()),
+  coverUrl: z.string().optional(),
+  listenUrl: z.string(),
+  rank: z.number().nullable(),
+  year: z.number().nullable(),
+  type: albumTypeSchema,
+  inLibrary: z.boolean(),
 });
 
 const rankingErrorSchema = z.object({

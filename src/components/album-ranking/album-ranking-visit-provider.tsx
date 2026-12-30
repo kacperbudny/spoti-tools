@@ -5,11 +5,13 @@ import { useRankingDragPointer } from "@/components/album-ranking/ranking-drag";
 import { useAlbumRanking } from "@/components/album-ranking/use-album-ranking";
 
 export function AlbumRankingVisitProvider({
+  holdAlbumId = null,
   children,
 }: {
+  holdAlbumId?: string | null;
   children: ReactNode;
 }) {
-  const ranking = useAlbumRanking();
+  const ranking = useAlbumRanking(holdAlbumId);
   const dragPointer = useRankingDragPointer(ranking.draggingId);
 
   const visit: AlbumRankingVisit = {
@@ -39,6 +41,8 @@ export function useAlbumRankingChrome() {
     isLoading: visit.isLoading,
     errorMessage: visit.errorMessage,
     rankingWritePending: visit.rankingWritePending,
+    pickRandomHref: visit.pickRandomHref,
+    pickRandomDisabled: visit.pickRandomDisabled,
     changeView: visit.handleViewChange,
   };
 }

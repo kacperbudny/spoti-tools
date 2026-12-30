@@ -1,20 +1,30 @@
 "use client";
 
 import { Disc3 } from "lucide-react";
+import Link from "next/link";
 import { AlbumPick } from "@/components/random-album/album-pick";
 import { useRandomAlbum } from "@/components/random-album/use-random-album";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { albumRankingHoldHref } from "@/lib/album-ranking/handoff";
 import { ALBUM_TYPE_LABELS, ALBUM_TYPES } from "@/lib/random-album/album-types";
+import {
+  DEFAULT_RANDOM_ALBUM_HANDOFF,
+  type RandomAlbumHandoff,
+} from "@/lib/random-album/handoff";
 import {
   DRAW_MODES,
   type DrawMode,
 } from "@/lib/random-album/pick-random-album";
 import { cn } from "@/lib/utils";
 
-export function RandomAlbumStage() {
+export function RandomAlbumStage({
+  handoff = DEFAULT_RANDOM_ALBUM_HANDOFF,
+}: {
+  handoff?: RandomAlbumHandoff;
+}) {
   const {
     selection,
     mode,
@@ -26,7 +36,7 @@ export function RandomAlbumStage() {
     handleToggle,
     handleModeChange,
     handleDraw,
-  } = useRandomAlbum();
+  } = useRandomAlbum(handoff);
 
   return (
     <section className="flex w-full max-w-lg flex-1 flex-col gap-8 pb-[env(safe-area-inset-bottom)]">
@@ -121,6 +131,15 @@ export function RandomAlbumStage() {
             >
               Listen on Spotify
             </a>
+            <Link
+              href={albumRankingHoldHref(currentPick.id)}
+              className={cn(
+                buttonVariants({ variant: "outline", size: "lg" }),
+                "h-12 w-full",
+              )}
+            >
+              {rankedPlace ? "Move in ranking" : "Place"}
+            </Link>
             <Button
               type="button"
               variant="ghost"
