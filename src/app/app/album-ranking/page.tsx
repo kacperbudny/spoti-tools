@@ -8,6 +8,8 @@ export default async function AlbumRankingPage({
   return <AlbumRankingStage holdAlbumId={hold ?? null} />;
 }
 
-const albumRankingSearchParamsSchema = z.object({
-  hold: z.string().trim().min(1).optional(),
-});
+const albumRankingSearchParamsSchema = z
+  .object({
+    hold: z.string().trim().min(1).optional(),
+  })
+  .catch({ hold: undefined });

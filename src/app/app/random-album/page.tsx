@@ -27,10 +27,18 @@ const queryFlagSchema = z
   .prefault("1")
   .transform((value) => value === "1");
 
-const randomAlbumSearchParamsSchema = z.object({
-  mode: z.enum(DRAW_MODES).default("all"),
-  album: queryFlagSchema,
-  single: queryFlagSchema,
-  compilation: queryFlagSchema,
-  draw: z.literal("1").optional(),
-});
+const randomAlbumSearchParamsSchema = z
+  .object({
+    mode: z.enum(DRAW_MODES).default("all"),
+    album: queryFlagSchema,
+    single: queryFlagSchema,
+    compilation: queryFlagSchema,
+    draw: z.literal("1").optional(),
+  })
+  .catch({
+    mode: "all",
+    album: true,
+    single: true,
+    compilation: true,
+    draw: undefined,
+  });

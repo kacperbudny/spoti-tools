@@ -32,6 +32,8 @@ export default async function LandingPage({ searchParams }: PageProps<"/">) {
   );
 }
 
-const landingSearchParamsSchema = z.object({
-  error: z.union([z.string(), z.array(z.string())]).optional(),
-});
+const landingSearchParamsSchema = z
+  .object({
+    error: z.union([z.string(), z.array(z.string())]).optional(),
+  })
+  .catch({ error: undefined });
