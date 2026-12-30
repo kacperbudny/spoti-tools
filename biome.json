@@ -36,6 +36,9 @@
         "noRestrictedImports": {
           "level": "error",
           "options": {
+            "paths": {
+              "cn": "Import cn from @/lib/utils."
+            },
             "patterns": [
               {
                 "group": ["./*", "./**", "../*", "../**"],
