@@ -1,9 +1,13 @@
+import * as z from "zod";
 import { AlbumRankingStage } from "@/components/album-ranking/stage";
-import { parseAlbumRankingSearchParams } from "@/lib/album-ranking/handoff";
 
 export default async function AlbumRankingPage({
   searchParams,
 }: PageProps<"/app/album-ranking">) {
-  const { holdAlbumId } = parseAlbumRankingSearchParams(await searchParams);
-  return <AlbumRankingStage holdAlbumId={holdAlbumId} />;
+  const { hold } = albumRankingSearchParamsSchema.parse(await searchParams);
+  return <AlbumRankingStage holdAlbumId={hold ?? null} />;
 }
+
+const albumRankingSearchParamsSchema = z.object({
+  hold: z.string().trim().min(1).optional(),
+});

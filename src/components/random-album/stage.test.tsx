@@ -7,6 +7,11 @@ import type { DrawMode } from "@/lib/random-album/pick-random-album";
 let stage = idleStage();
 
 mock.module("@/components/random-album/use-random-album", () => ({
+  DEFAULT_RANDOM_ALBUM_HANDOFF: {
+    mode: "all",
+    selection: DEFAULT_ALBUM_TYPE_SELECTION,
+    autoDraw: false,
+  },
   useRandomAlbum: () => stage,
 }));
 

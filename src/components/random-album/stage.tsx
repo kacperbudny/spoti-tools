@@ -2,17 +2,16 @@
 
 import { Disc3 } from "lucide-react";
 import { AlbumPick } from "@/components/random-album/album-pick";
-import { useRandomAlbum } from "@/components/random-album/use-random-album";
+import {
+  DEFAULT_RANDOM_ALBUM_HANDOFF,
+  type RandomAlbumHandoff,
+  useRandomAlbum,
+} from "@/components/random-album/use-random-album";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { albumRankingHoldHref } from "@/lib/album-ranking/handoff";
 import { ALBUM_TYPE_LABELS, ALBUM_TYPES } from "@/lib/random-album/album-types";
-import {
-  DEFAULT_RANDOM_ALBUM_HANDOFF,
-  type RandomAlbumHandoff,
-} from "@/lib/random-album/handoff";
 import {
   DRAW_MODES,
   type DrawMode,
@@ -174,4 +173,10 @@ function libraryLoadPercent(progress: { loaded: number; total: number }) {
   }
 
   return (progress.loaded / progress.total) * 100;
+}
+
+function albumRankingHoldHref(albumId: string): string {
+  const params = new URLSearchParams();
+  params.set("hold", albumId);
+  return `/app/album-ranking?${params.toString()}`;
 }

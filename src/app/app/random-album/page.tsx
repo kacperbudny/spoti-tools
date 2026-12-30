@@ -1,9 +1,36 @@
+import * as z from "zod";
 import { RandomAlbumStage } from "@/components/random-album/stage";
-import { parseRandomAlbumSearchParams } from "@/lib/random-album/handoff";
+import { DRAW_MODES } from "@/lib/random-album/pick-random-album";
 
 export default async function RandomAlbumPage({
   searchParams,
 }: PageProps<"/app/random-album">) {
-  const handoff = parseRandomAlbumSearchParams(await searchParams);
-  return <RandomAlbumStage handoff={handoff} />;
+  const parsed = randomAlbumSearchParamsSchema.parse(await searchParams);
+
+  return (
+    <RandomAlbumStage
+      handoff={{
+        mode: parsed.mode,
+        selection: {
+          album: parsed.album,
+          single: parsed.single,
+          compilation: parsed.compilation,
+        },
+        autoDraw: parsed.draw === "1",
+      }}
+    />
+  );
 }
+
+const queryFlagSchema = z
+  .enum(["0", "1"])
+  .prefault("1")
+  .transform((value) => value === "1");
+
+const randomAlbumSearchParamsSchema = z.object({
+  mode: z.enum(DRAW_MODES).default("all"),
+  album: queryFlagSchema,
+  single: queryFlagSchema,
+  compilation: queryFlagSchema,
+  draw: z.literal("1").optional(),
+});

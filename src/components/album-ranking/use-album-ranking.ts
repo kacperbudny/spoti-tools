@@ -21,8 +21,13 @@ import {
 import type { RankedSlot } from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
-import type { AlbumType } from "@/lib/random-album/album-types";
-import { randomAlbumHandoffHref } from "@/lib/random-album/handoff";
+import {
+  ALBUM_TYPES,
+  type AlbumType,
+  type AlbumTypeSelection,
+  DEFAULT_ALBUM_TYPE_SELECTION,
+} from "@/lib/random-album/album-types";
+import type { DrawMode } from "@/lib/random-album/pick-random-album";
 
 export type AlbumRankingView = "ranked" | "unranked";
 
@@ -414,4 +419,21 @@ function visiblePlaceHereGaps(
     gaps.push(gapIndex);
   }
   return gaps;
+}
+
+function randomAlbumHandoffHref(
+  mode: Exclude<DrawMode, "all">,
+  selection: AlbumTypeSelection = DEFAULT_ALBUM_TYPE_SELECTION,
+): string {
+  const params = new URLSearchParams();
+  params.set("mode", mode);
+  params.set("draw", "1");
+
+  if (mode === "unranked") {
+    for (const type of ALBUM_TYPES) {
+      params.set(type, selection[type] ? "1" : "0");
+    }
+  }
+
+  return `/app/random-album?${params.toString()}`;
 }

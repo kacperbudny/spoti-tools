@@ -7,8 +7,10 @@ import { AlbumRankingError, fetchRankingIds } from "@/lib/album-ranking/client";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
 import {
+  ALBUM_TYPES,
   type AlbumType,
   type AlbumTypeSelection,
+  DEFAULT_ALBUM_TYPE_SELECTION,
   hasSelectedAlbumType,
   toggleAlbumType,
 } from "@/lib/random-album/album-types";
@@ -17,14 +19,21 @@ import {
   LibraryLoadError,
 } from "@/lib/random-album/client";
 import {
-  DEFAULT_RANDOM_ALBUM_HANDOFF,
-  type RandomAlbumHandoff,
-  randomAlbumFilterHref,
-} from "@/lib/random-album/handoff";
-import {
   type DrawMode,
   pickRandomAlbum,
 } from "@/lib/random-album/pick-random-album";
+
+export type RandomAlbumHandoff = {
+  mode: DrawMode;
+  selection: AlbumTypeSelection;
+  autoDraw: boolean;
+};
+
+export const DEFAULT_RANDOM_ALBUM_HANDOFF: RandomAlbumHandoff = {
+  mode: "all",
+  selection: DEFAULT_ALBUM_TYPE_SELECTION,
+  autoDraw: false,
+};
 
 export function useRandomAlbum(
   handoff: RandomAlbumHandoff = DEFAULT_RANDOM_ALBUM_HANDOFF,
@@ -207,3 +216,23 @@ type DrawRequest = {
   types: AlbumTypeSelection;
   mode: DrawMode;
 };
+
+function randomAlbumFilterHref(
+  mode: DrawMode,
+  selection: AlbumTypeSelection,
+): string {
+  const params = new URLSearchParams();
+
+  if (mode !== "all") {
+    params.set("mode", mode);
+  }
+
+  if (mode === "unranked") {
+    for (const type of ALBUM_TYPES) {
+      params.set(type, selection[type] ? "1" : "0");
+    }
+  }
+
+  const query = params.toString();
+  return query ? `/app/random-album?${query}` : "/app/random-album";
+}
