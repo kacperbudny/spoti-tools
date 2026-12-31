@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { HeldRelease } from "@/components/album-ranking/held-release";
@@ -14,17 +14,24 @@ import { useRankingWrites } from "@/components/album-ranking/use-ranking-writes"
 import { useUnrankedPages } from "@/components/album-ranking/use-unranked-pages";
 import {
   AlbumRankingError,
+  fetchHeldRelease,
   fetchRankingIds,
   type RankedPageResponse,
 } from "@/lib/album-ranking/client";
 import type { RankedSlot } from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
-import type { AlbumType } from "@/lib/random-album/album-types";
+import {
+  ALBUM_TYPES,
+  type AlbumType,
+  type AlbumTypeSelection,
+  DEFAULT_ALBUM_TYPE_SELECTION,
+} from "@/lib/random-album/album-types";
+import type { DrawMode } from "@/lib/random-album/pick-random-album";
 
 export type AlbumRankingView = "ranked" | "unranked";
 
-export function useAlbumRanking() {
+export function useAlbumRanking(holdAlbumId: string | null = null) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [view, setView] = useState<AlbumRankingView>("ranked");
@@ -32,9 +39,22 @@ export function useAlbumRanking() {
   const [holderSyncError, setHolderSyncError] = useState<unknown>(null);
   const holderRef = useRef<HeldRelease | null>(null);
   const holderSyncGenerationRef = useRef(0);
+  const filledHoldAlbumIdRef = useRef<string | null>(null);
 
   const ranked = useRankedPage(view === "ranked");
   const unranked = useUnrankedPages(view === "unranked");
+  const holdQuery = useQuery({
+    queryKey: ["album-ranking", "held-release", holdAlbumId],
+    queryFn: () => {
+      if (!holdAlbumId) {
+        throw new AlbumRankingError("Choose a release to hold.");
+      }
+      return fetchHeldRelease(holdAlbumId);
+    },
+    enabled: holdAlbumId !== null,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
   function updateHolder(
     next:
@@ -166,12 +186,28 @@ export function useAlbumRanking() {
     };
   }, [queryClient]);
 
+  useEffect(() => {
+    if (!holdAlbumId || !holdQuery.data) {
+      return;
+    }
+
+    if (filledHoldAlbumIdRef.current === holdAlbumId) {
+      return;
+    }
+
+    filledHoldAlbumIdRef.current = holdAlbumId;
+    holderRef.current = holdQuery.data;
+    setHolder(holdQuery.data);
+    router.replace("/app/album-ranking");
+  }, [holdAlbumId, holdQuery.data, router]);
+
   const sessionDead =
     ranked.error instanceof SessionDeadError ||
     writes.unrankError instanceof SessionDeadError ||
     writes.placeError instanceof SessionDeadError ||
     unranked.error instanceof SessionDeadError ||
-    holderSyncError instanceof SessionDeadError;
+    holderSyncError instanceof SessionDeadError ||
+    holdQuery.error instanceof SessionDeadError;
 
   useEffect(() => {
     if (sessionDead) {
@@ -198,12 +234,21 @@ export function useAlbumRanking() {
       currentSlots,
       drag.draggingId,
     ),
+    pickRandomHref:
+      view === "ranked"
+        ? randomAlbumHandoffHref("ranked")
+        : randomAlbumHandoffHref("unranked", unranked.selection),
+    pickRandomDisabled:
+      view === "ranked"
+        ? ranked.data?.total === 0
+        : unranked.walkShowsNoMatchingUnranked,
     errorMessage: rankingErrorMessage(
       sessionDead
         ? null
-        : view === "ranked"
-          ? (ranked.error ?? writes.unrankError ?? writes.placeError)
-          : (unranked.error ?? writes.placeError),
+        : (holdQuery.error ??
+            (view === "ranked"
+              ? (ranked.error ?? writes.unrankError ?? writes.placeError)
+              : (unranked.error ?? writes.placeError))),
     ),
     isLoading: view === "ranked" ? ranked.isPending : unranked.isLoading,
     rankingWritePending: writes.pending,
@@ -374,4 +419,21 @@ function visiblePlaceHereGaps(
     gaps.push(gapIndex);
   }
   return gaps;
+}
+
+function randomAlbumHandoffHref(
+  mode: Exclude<DrawMode, "all">,
+  selection: AlbumTypeSelection = DEFAULT_ALBUM_TYPE_SELECTION,
+): string {
+  const params = new URLSearchParams();
+  params.set("mode", mode);
+  params.set("draw", "1");
+
+  if (mode === "unranked") {
+    for (const type of ALBUM_TYPES) {
+      params.set(type, selection[type] ? "1" : "0");
+    }
+  }
+
+  return `/app/random-album?${params.toString()}`;
 }

@@ -54,6 +54,10 @@ export function useUnrankedPages(enabled: boolean) {
   const canGoToNext =
     (loadedNextPage !== undefined && loadedNextPage.albums.length > 0) ||
     (pageIndex === pages.length - 1 && query.hasNextPage);
+  const lastPage = pages.at(-1);
+  const walkShowsNoMatchingUnranked =
+    lastPage?.libraryEnded === true &&
+    pages.every((page) => page.albums.length === 0);
 
   return {
     page: currentPage,
@@ -63,6 +67,7 @@ export function useUnrankedPages(enabled: boolean) {
     error: query.error,
     canGoToPrevious: pageIndex > 0,
     canGoToNext,
+    walkShowsNoMatchingUnranked,
     toggleType: (type: AlbumType) => {
       const next = toggleAlbumType(selection, type);
       if (!hasSelectedAlbumType(next)) {

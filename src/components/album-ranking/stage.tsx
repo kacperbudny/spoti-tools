@@ -1,6 +1,7 @@
 "use client";
 
-import { ListOrdered, LoaderCircle } from "lucide-react";
+import { ListOrdered, LoaderCircle, Shuffle } from "lucide-react";
+import Link from "next/link";
 import {
   AlbumRankingVisitProvider,
   useAlbumRankingChrome,
@@ -13,35 +14,47 @@ import {
   UnrankedTypeFilters,
   UnrankedView,
 } from "@/components/album-ranking/unranked-view";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
-export function AlbumRankingStage() {
+export function AlbumRankingStage({
+  holdAlbumId = null,
+}: {
+  holdAlbumId?: string | null;
+}) {
   return (
-    <AlbumRankingVisitProvider>
+    <AlbumRankingVisitProvider holdAlbumId={holdAlbumId}>
       <AlbumRankingVisit />
     </AlbumRankingVisitProvider>
   );
 }
 
 function AlbumRankingVisit() {
-  const { view, isLoading, errorMessage, rankingWritePending, changeView } =
-    useAlbumRankingChrome();
+  const {
+    view,
+    isLoading,
+    errorMessage,
+    rankingWritePending,
+    pickRandomHref,
+    pickRandomDisabled,
+    changeView,
+  } = useAlbumRankingChrome();
   const ghost = useRankingDragGhost();
 
   return (
     <section className="flex w-full max-w-2xl flex-1 flex-col gap-8 pb-[env(safe-area-inset-bottom)]">
-      <header className="flex flex-col gap-5">
-        <h1 className="flex items-center gap-3 font-heading text-3xl font-medium tracking-tight">
+      <header className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+        <h1 className="flex items-center gap-3 font-heading text-3xl font-medium tracking-tight md:col-start-1 md:row-start-1">
           <span
             aria-hidden
             className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-cta text-cta-foreground"
           >
             <ListOrdered className="size-5" />
           </span>
-          Album ranking
+          <span className="whitespace-nowrap">Album ranking</span>
         </h1>
-        <fieldset className="flex min-h-7 flex-wrap items-center gap-2">
+        <fieldset className="flex min-h-7 items-center gap-2 md:col-span-2 md:row-start-2">
           <legend className="sr-only">ranking view</legend>
           <Button
             type="button"
@@ -61,17 +74,31 @@ function AlbumRankingVisit() {
           >
             Unranked
           </Button>
-          {rankingWritePending ? (
-            <output className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-              <LoaderCircle
-                aria-hidden
-                className="size-4 animate-spin text-cta"
-              />
-              Saving ranking…
-            </output>
-          ) : null}
+          <output
+            aria-live="polite"
+            className="ml-auto flex h-7 min-w-[4.75rem] items-center justify-end gap-1.5 text-sm text-muted-foreground"
+          >
+            {rankingWritePending ? (
+              <>
+                <LoaderCircle
+                  aria-hidden
+                  className="size-4 animate-spin text-cta"
+                />
+                Saving
+                <span className="sr-only"> ranking</span>
+              </>
+            ) : null}
+          </output>
         </fieldset>
-        {view === "unranked" ? <UnrankedTypeFilters /> : null}
+        {view === "unranked" ? (
+          <div className="md:col-span-2 md:row-start-3">
+            <UnrankedTypeFilters />
+          </div>
+        ) : null}
+        <PickRandomControl
+          href={pickRandomHref}
+          disabled={pickRandomDisabled}
+        />
       </header>
 
       <ReleaseHolder />
@@ -102,3 +129,42 @@ function AlbumRankingVisit() {
     </section>
   );
 }
+
+function PickRandomControl({
+  href,
+  disabled,
+}: {
+  href: string;
+  disabled: boolean;
+}) {
+  if (disabled) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled
+        className={pickRandomClassName}
+      >
+        <Shuffle aria-hidden />
+        Pick random
+      </Button>
+    );
+  }
+
+  return (
+    <Link
+      href={href}
+      className={cn(
+        buttonVariants({ variant: "outline", size: "sm" }),
+        pickRandomClassName,
+      )}
+    >
+      <Shuffle aria-hidden />
+      Pick random
+    </Link>
+  );
+}
+
+const pickRandomClassName =
+  "h-9 w-full md:col-start-2 md:row-start-1 md:h-7 md:w-auto md:justify-self-end md:border-transparent md:bg-transparent md:hover:bg-muted md:dark:hover:bg-muted/50";

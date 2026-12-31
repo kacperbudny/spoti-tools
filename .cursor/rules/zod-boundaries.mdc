@@ -7,6 +7,6 @@ alwaysApply: true
 
 Parse HTTP JSON, NDJSON, search params, request bodies, and env with Zod. Infer types with `z.infer`. Do not assert types onto serialized data (`as Foo`, `.json<Foo>()`).
 
-On parse failure, throw that boundary's domain error. SQL uses the Drizzle schema; in-process TypeScript does not need Zod.
+On parse failure, throw that boundary's domain error. A page `searchParams` schema lives in that page file; missing keys use Zod defaults; a failed parse falls back to the page's idle values so the page still renders. SQL uses the Drizzle schema; in-process TypeScript does not need Zod.
 
 See `docs/agents/validation.md`.

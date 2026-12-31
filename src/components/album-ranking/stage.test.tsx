@@ -21,6 +21,33 @@ afterEach(() => {
 });
 
 describe("AlbumRankingStage", () => {
+  test("ranked view shows Pick random", () => {
+    render(<AlbumRankingStage />);
+
+    expect(
+      screen.getByRole("link", { name: "Pick random" }).getAttribute("href"),
+    ).toBe("/app/random-album?mode=ranked&draw=1");
+  });
+
+  test("empty ranking disables Pick random", () => {
+    stage = defaultStage({ pickRandomDisabled: true });
+    render(<AlbumRankingStage />);
+
+    expect(
+      (screen.getByRole("button", { name: "Pick random" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(screen.queryByRole("link", { name: "Pick random" })).toBeNull();
+  });
+
+  test("saving ranking shows Saving", () => {
+    stage = defaultStage({ rankingWritePending: true });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByText("Saving")).toBeTruthy();
+    expect(screen.queryByText("Saving ranking…")).toBeNull();
+  });
+
   test("dragging the held release into an empty ranking keeps the drop target mounted", () => {
     const handleDropReorder = mock(() => {});
     stage = defaultStage({
@@ -110,6 +137,8 @@ function defaultStage(
     handleUnrankedTypeToggle: mock(() => {}),
     handleUnrankedPrevious: mock(() => {}),
     handleUnrankedNext: mock(() => {}),
+    pickRandomHref: "/app/random-album?mode=ranked&draw=1",
+    pickRandomDisabled: false,
     ...overrides,
   };
 }

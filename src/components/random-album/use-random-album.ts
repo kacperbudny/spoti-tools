@@ -2,11 +2,12 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlbumRankingError, fetchRankingIds } from "@/lib/album-ranking/client";
 import { SessionDeadError } from "@/lib/auth/errors";
 import type { Album } from "@/lib/random-album/album";
 import {
+  ALBUM_TYPES,
   type AlbumType,
   type AlbumTypeSelection,
   DEFAULT_ALBUM_TYPE_SELECTION,
@@ -22,19 +23,38 @@ import {
   pickRandomAlbum,
 } from "@/lib/random-album/pick-random-album";
 
-export function useRandomAlbum() {
+export type RandomAlbumHandoff = {
+  mode: DrawMode;
+  selection: AlbumTypeSelection;
+  autoDraw: boolean;
+};
+
+export const DEFAULT_RANDOM_ALBUM_HANDOFF: RandomAlbumHandoff = {
+  mode: "all",
+  selection: DEFAULT_ALBUM_TYPE_SELECTION,
+  autoDraw: false,
+};
+
+export function useRandomAlbum(
+  handoff: RandomAlbumHandoff = DEFAULT_RANDOM_ALBUM_HANDOFF,
+) {
   const router = useRouter();
   const [selection, setSelection] = useState<AlbumTypeSelection>(
-    DEFAULT_ALBUM_TYPE_SELECTION,
+    handoff.selection,
   );
-  const [mode, setMode] = useState<DrawMode>("all");
+  const [mode, setMode] = useState<DrawMode>(handoff.mode);
   const [currentPick, setCurrentPick] = useState<Album | null>(null);
   const [progress, setProgress] = useState<{
     loaded: number;
     total: number;
   } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [awaitingHandoffDraw, setAwaitingHandoffDraw] = useState(
+    handoff.autoDraw,
+  );
   const drawAttemptRef = useRef(0);
+  const handoffDrawStartedRef = useRef(false);
+  const handleDrawRef = useRef<() => void>(() => {});
 
   const libraryMutation = useMutation<LoadedDraw, Error, DrawRequest>({
     mutationFn: async () => {
@@ -134,6 +154,19 @@ export function useRandomAlbum() {
     libraryMutation.mutate({ types: selection, mode });
   }
 
+  handleDrawRef.current = handleDraw;
+
+  useEffect(() => {
+    if (!handoff.autoDraw || handoffDrawStartedRef.current) {
+      return;
+    }
+
+    handoffDrawStartedRef.current = true;
+    setAwaitingHandoffDraw(false);
+    handleDrawRef.current();
+    router.replace(randomAlbumFilterHref(handoff.mode, handoff.selection));
+  }, [handoff.autoDraw, handoff.mode, handoff.selection, router]);
+
   return {
     selection,
     mode,
@@ -141,7 +174,7 @@ export function useRandomAlbum() {
     rankedPlace,
     progress,
     errorMessage: formError ?? libraryError,
-    isLoading: libraryMutation.isPending,
+    isLoading: libraryMutation.isPending || awaitingHandoffDraw,
     handleToggle,
     handleModeChange,
     handleDraw,
@@ -183,3 +216,23 @@ type DrawRequest = {
   types: AlbumTypeSelection;
   mode: DrawMode;
 };
+
+function randomAlbumFilterHref(
+  mode: DrawMode,
+  selection: AlbumTypeSelection,
+): string {
+  const params = new URLSearchParams();
+
+  if (mode !== "all") {
+    params.set("mode", mode);
+  }
+
+  if (mode === "unranked") {
+    for (const type of ALBUM_TYPES) {
+      params.set(type, selection[type] ? "1" : "0");
+    }
+  }
+
+  const query = params.toString();
+  return query ? `/app/random-album?${query}` : "/app/random-album";
+}

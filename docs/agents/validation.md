@@ -24,4 +24,10 @@ On parse failure, map to that boundary's domain error (e.g. `SpotifyClientError`
 
 Keep the schema next to the boundary it protects: vendor HTTP under `src/lib/<vendor>/`, app HTTP contracts next to the feature that owns the route.
 
+## Page search params
+
+A page `searchParams` schema lives in that page file. Missing keys use Zod `.default()` or `.prefault()`. A failed parse falls back to the page's idle values (`.catch()` or `safeParse`) so the page still renders. Do not surface `ZodError`.
+
+Review treats a new `src/lib/**/handoff.ts` parser for query strings the page owns as a miss.
+
 App route handlers go through `apiRoute` or `apiStreamRoute` in `src/lib/http/api-route.ts`. Pass `body` or `query` as a Zod schema; the wrapper parses the request and returns `{ message }` with status 400 when it does not match, using the first Zod issue message. Put any user-facing validation copy on the schema. Stream routes also pass the NDJSON `event` schema so `send` stays typed. The auth catch-all stays on better-auth's handler.
