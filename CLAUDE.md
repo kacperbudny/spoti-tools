@@ -18,7 +18,7 @@ External APIs: keep vendor HTTP in `src/lib/<vendor>/`. Prefer simplicity. See `
 
 Existing tools: use a library or module the repo already has when it covers the job. See `docs/agents/architecture.md`.
 
-Colocate whenever possible: keep errors, types, constants, and helpers in the module that uses them; extract only when reused by multiple modules. Import from the defining module; no re-exports. See `docs/agents/architecture.md`.
+Colocate whenever possible: files in one feature folder are one module; extract only when reused across features. Import from the defining module; no re-exports. See `docs/agents/architecture.md`.
 
 ### UI components
 
