@@ -1,12 +1,13 @@
 "use client";
 
 import { Link2, LoaderCircle, Search, X } from "lucide-react";
-import { type DragEvent, type FormEvent, useEffect, useRef } from "react";
+import { type DragEvent, type FormEvent, useRef } from "react";
 import { useHeldRelease } from "@/components/album-ranking/album-ranking-visit-provider";
 import { Cover, SpotifyLink } from "@/components/album-ranking/release-cover";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import type { HeldReleaseResponse } from "@/lib/album-ranking/client";
 import { ALBUM_TYPE_LABELS } from "@/lib/random-album/album-types";
 import { cn } from "@/lib/utils";
@@ -26,232 +27,231 @@ export function ReleaseHolder() {
     holder === null &&
     !canDrop &&
     (lookup.popoverOpen || lookup.errorMessage !== null);
-  const containerRef = useDismissFloating(floatingOpen, lookup.dismiss);
+  const anchorRef = useRef<HTMLDivElement | null>(null);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     lookup.submit();
   }
 
+  function handlePopoverOpenChange(
+    open: boolean,
+    eventDetails: {
+      reason: string;
+      event: Event;
+      cancel: () => void;
+    },
+  ) {
+    if (open) {
+      lookup.openPopover();
+      return;
+    }
+
+    const target = eventDetails.event.target;
+    if (
+      (eventDetails.reason === "outside-press" ||
+        eventDetails.reason === "focus-out") &&
+      target instanceof Node &&
+      anchorRef.current?.contains(target)
+    ) {
+      eventDetails.cancel();
+      return;
+    }
+
+    lookup.dismiss();
+  }
+
   const isPaste = lookup.action === "paste";
 
   return (
     <div
-      ref={containerRef}
+      ref={anchorRef}
       className={cn(
         holder
           ? "sticky -top-8 z-10 -mx-8 -mt-8 bg-background px-8 pt-8 pb-3 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-12 after:bg-linear-to-b after:from-background after:to-transparent"
           : "relative",
       )}
     >
-      <Card
-        draggable={holder !== null}
-        className={cn(
-          "flex-row items-center gap-3 px-3 py-2",
-          holder ? "cursor-grab active:cursor-grabbing" : null,
-          !holder && !canDrop
-            ? "focus-within:ring-2 focus-within:ring-ring/40"
-            : null,
-          !holder && !canDrop && lookup.errorMessage
-            ? "ring-1 ring-destructive/60 focus-within:ring-destructive/60"
-            : null,
-          canDrop ? "ring-2 ring-cta/60" : null,
-        )}
-        onDragStart={(event: DragEvent<HTMLDivElement>) => {
-          if (!holder) {
-            return;
-          }
-          event.dataTransfer.setData("text/plain", holder.albumId);
-          event.dataTransfer.effectAllowed = "move";
-          startDrag(holder.albumId, event);
-        }}
-        onDragEnd={endDrag}
-        onDragOver={(event) => {
-          if (canDrop) {
+      <Popover open={floatingOpen} onOpenChange={handlePopoverOpenChange}>
+        <Card
+          draggable={holder !== null}
+          className={cn(
+            "flex-row items-center gap-3 px-3 py-2",
+            holder ? "cursor-grab active:cursor-grabbing" : null,
+            !holder && !canDrop
+              ? "focus-within:ring-2 focus-within:ring-ring/40"
+              : null,
+            !holder && !canDrop && lookup.errorMessage
+              ? "ring-1 ring-destructive/60 focus-within:ring-destructive/60"
+              : null,
+            canDrop ? "ring-2 ring-cta/60" : null,
+          )}
+          onDragStart={(event: DragEvent<HTMLDivElement>) => {
+            if (!holder) {
+              return;
+            }
+            event.dataTransfer.setData("text/plain", holder.albumId);
+            event.dataTransfer.effectAllowed = "move";
+            startDrag(holder.albumId, event);
+          }}
+          onDragEnd={endDrag}
+          onDragOver={(event) => {
+            if (canDrop) {
+              event.preventDefault();
+            }
+          }}
+          onDrop={(event) => {
             event.preventDefault();
-          }
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          dropOnHolder();
-        }}
-      >
-        {holder ? (
-          <>
-            <Cover
-              title={holder.title}
-              coverUrl={holder.coverUrl}
-              listenUrl={holder.listenUrl}
-            />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-xs text-muted-foreground">Holding</p>
-              <h2 className="truncate font-medium">
-                {holder.title && holder.listenUrl ? (
-                  <SpotifyLink href={holder.listenUrl}>
-                    {holder.title}
-                  </SpotifyLink>
-                ) : (
-                  (holder.title ?? "Spotify is not serving this release.")
-                )}
-              </h2>
-              {holder.artists.length > 0 ? (
-                <p className="truncate text-sm text-muted-foreground">
-                  {holder.artists.join(", ")}
-                </p>
-              ) : null}
-              {holder.rank !== null ? (
-                <p className="text-xs text-muted-foreground">
-                  Ranked, place {holder.rank}
-                </p>
-              ) : null}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Clear holder"
-              onClick={clear}
-            >
-              <X aria-hidden />
-            </Button>
-          </>
-        ) : canDrop ? (
-          <p className="flex h-9 items-center text-sm text-muted-foreground">
-            Drop here to hold this release.
-          </p>
-        ) : (
-          <form
-            onSubmit={handleSubmit}
-            className="flex min-w-0 flex-1 items-center gap-2"
-          >
-            {isPaste ? (
-              <Link2
-                aria-hidden
-                className="size-4 shrink-0 text-muted-foreground"
+            dropOnHolder();
+          }}
+        >
+          {holder ? (
+            <>
+              <Cover
+                title={holder.title}
+                coverUrl={holder.coverUrl}
+                listenUrl={holder.listenUrl}
               />
-            ) : (
-              <Search
-                aria-hidden
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-            )}
-            <label htmlFor="album-lookup-input" className="sr-only">
-              Search Spotify albums or paste an album link, URI, or ID
-            </label>
-            <Input
-              id="album-lookup-input"
-              value={lookup.input}
-              onValueChange={lookup.setInput}
-              onFocus={lookup.openPopover}
-              placeholder="Search Spotify albums or paste a link, URI, or ID…"
-              autoComplete="off"
-              disabled={lookup.isPending}
-              aria-invalid={lookup.errorMessage !== null || undefined}
-              className="h-9 flex-1 border-transparent bg-transparent px-1 shadow-none focus-visible:border-transparent focus-visible:ring-0 aria-invalid:border-transparent aria-invalid:ring-0 dark:bg-transparent dark:aria-invalid:border-transparent dark:aria-invalid:ring-0"
-            />
-            {lookup.input !== "" && !lookup.isPending ? (
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="text-xs text-muted-foreground">Holding</p>
+                <h2 className="truncate font-medium">
+                  {holder.title && holder.listenUrl ? (
+                    <SpotifyLink href={holder.listenUrl}>
+                      {holder.title}
+                    </SpotifyLink>
+                  ) : (
+                    (holder.title ?? "Spotify is not serving this release.")
+                  )}
+                </h2>
+                {holder.artists.length > 0 ? (
+                  <p className="truncate text-sm text-muted-foreground">
+                    {holder.artists.join(", ")}
+                  </p>
+                ) : null}
+                {holder.rank !== null ? (
+                  <p className="text-xs text-muted-foreground">
+                    Ranked, place {holder.rank}
+                  </p>
+                ) : null}
+              </div>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Clear input"
-                onClick={() => lookup.setInput("")}
+                aria-label="Clear holder"
+                onClick={clear}
               >
                 <X aria-hidden />
               </Button>
-            ) : null}
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              className="h-8 shrink-0"
-              disabled={lookup.isPending || lookup.input.trim() === ""}
+            </>
+          ) : canDrop ? (
+            <p className="flex h-9 items-center text-sm text-muted-foreground">
+              Drop here to hold this release.
+            </p>
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              className="flex min-w-0 flex-1 items-center gap-2"
             >
-              {lookup.isPending ? (
-                <>
-                  <LoaderCircle aria-hidden className="animate-spin" />
-                  {isPaste ? "Loading" : "Searching"}
-                </>
-              ) : isPaste ? (
-                "Hold"
+              {isPaste ? (
+                <Link2
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
               ) : (
-                "Search"
+                <Search
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
               )}
-            </Button>
-          </form>
-        )}
-      </Card>
+              <label htmlFor="album-lookup-input" className="sr-only">
+                Search Spotify albums or paste an album link, URI, or ID
+              </label>
+              <Input
+                id="album-lookup-input"
+                value={lookup.input}
+                onValueChange={lookup.setInput}
+                onFocus={lookup.openPopover}
+                placeholder="Search Spotify albums or paste a link, URI, or ID…"
+                autoComplete="off"
+                disabled={lookup.isPending}
+                aria-invalid={lookup.errorMessage !== null || undefined}
+                className="h-9 flex-1 border-transparent bg-transparent px-1 shadow-none focus-visible:border-transparent focus-visible:ring-0 aria-invalid:border-transparent aria-invalid:ring-0 dark:bg-transparent dark:aria-invalid:border-transparent dark:aria-invalid:ring-0"
+              />
+              {lookup.input !== "" && !lookup.isPending ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Clear input"
+                  onClick={() => lookup.setInput("")}
+                >
+                  <X aria-hidden />
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0"
+                disabled={lookup.isPending || lookup.input.trim() === ""}
+              >
+                {lookup.isPending ? (
+                  <>
+                    <LoaderCircle aria-hidden className="animate-spin" />
+                    {isPaste ? "Loading" : "Searching"}
+                  </>
+                ) : isPaste ? (
+                  "Hold"
+                ) : (
+                  "Search"
+                )}
+              </Button>
+            </form>
+          )}
+        </Card>
 
-      {holder === null && !canDrop && lookup.errorMessage ? (
-        <div className="absolute inset-x-0 top-full z-20 mt-2 rounded-[min(var(--radius-4xl),24px)] bg-popover px-4 py-3 text-popover-foreground shadow-lg ring-1 ring-destructive/40">
-          <p role="alert" className="text-sm text-destructive">
-            {lookup.errorMessage}
-          </p>
-        </div>
-      ) : null}
-
-      {holder === null && !canDrop && lookup.popoverOpen ? (
-        <div className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-[min(var(--radius-4xl),24px)] bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10">
-          <div className="max-h-[min(24rem,calc(100dvh-16rem))] overflow-y-auto overscroll-contain p-2">
-            {lookup.hits.length === 0 ? (
-              <output className="block px-3 py-3 text-sm text-muted-foreground">
-                No albums match that search.
-              </output>
-            ) : (
-              <ul aria-label="Matching albums" className="flex flex-col gap-1">
-                {lookup.hits.map((hit) => (
-                  <li key={hit.albumId}>
-                    <SearchHitRow
-                      hit={hit}
-                      onHold={() => lookup.holdHit(hit)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      ) : null}
+        <PopoverContent
+          anchor={anchorRef}
+          align="start"
+          sideOffset={8}
+          initialFocus={false}
+          className={cn(
+            "w-(--anchor-width) gap-0 overflow-hidden rounded-[min(var(--radius-4xl),24px)] p-0",
+            lookup.errorMessage ? "ring-destructive/40" : "ring-foreground/10",
+          )}
+        >
+          {lookup.errorMessage ? (
+            <p role="alert" className="px-4 py-3 text-sm text-destructive">
+              {lookup.errorMessage}
+            </p>
+          ) : (
+            <div className="max-h-[min(24rem,calc(100dvh-16rem))] overflow-y-auto overscroll-contain p-2">
+              {lookup.hits.length === 0 ? (
+                <output className="block px-3 py-3 text-sm text-muted-foreground">
+                  No albums match that search.
+                </output>
+              ) : (
+                <ul
+                  aria-label="Matching albums"
+                  className="flex flex-col gap-1"
+                >
+                  {lookup.hits.map((hit) => (
+                    <li key={hit.albumId}>
+                      <SearchHitRow
+                        hit={hit}
+                        onHold={() => lookup.holdHit(hit)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
-}
-
-function useDismissFloating(open: boolean, onDismiss: () => void) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const onDismissRef = useRef(onDismiss);
-  onDismissRef.current = onDismiss;
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function handlePointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (
-        target instanceof Node &&
-        containerRef.current &&
-        !containerRef.current.contains(target)
-      ) {
-        onDismissRef.current();
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onDismissRef.current();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
-
-  return containerRef;
 }
 
 function SearchHitRow({

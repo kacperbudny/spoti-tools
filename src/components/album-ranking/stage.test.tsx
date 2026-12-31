@@ -180,12 +180,7 @@ describe("AlbumRankingStage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Daybreak/i }));
     expect(holdHit).toHaveBeenCalledWith(unsavedHit);
 
-    fireEvent.keyDown(
-      screen.getByPlaceholderText(
-        "Search Spotify albums or paste a link, URI, or ID…",
-      ),
-      { key: "Escape" },
-    );
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
