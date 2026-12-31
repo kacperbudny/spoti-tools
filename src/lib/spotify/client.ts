@@ -3,6 +3,8 @@ import type * as z from "zod";
 import type { Artist } from "@/lib/artist-playlist/artist";
 import { SessionDeadError } from "@/lib/auth/errors";
 import { http } from "@/lib/http/ky";
+import type { Album } from "@/lib/random-album/album";
+import { mapSpotifyAlbumSearch } from "@/lib/spotify/map-album";
 import { mapSpotifyArtistSearch } from "@/lib/spotify/map-artist";
 import {
   type SpotifyAlbum,
@@ -13,6 +15,7 @@ import {
   type SpotifyPlaylistRef,
   type SpotifySavedAlbumsPage,
   spotifyAlbumSchema,
+  spotifyAlbumSearchSchema,
   spotifyAlbumTracksPageSchema,
   spotifyArtistAlbumsPageSchema,
   spotifyArtistSearchSchema,
@@ -27,6 +30,7 @@ import {
 } from "@/lib/spotify/types";
 
 const SPOTIFY_API_BASE = "https://api.spotify.com/v1";
+const ALBUM_SEARCH_LIMIT = 10;
 const ARTIST_SEARCH_LIMIT = 10;
 const BLANK_PLAYLIST_DESCRIPTION = " ";
 const SLOW_SPOTIFY_MS = 5_000;
@@ -43,11 +47,18 @@ export class SpotifyClientError extends Error {
 
 // Unlike a timeout, 5xx or malformed success response, a rejection means the
 // caller can safely give up its claim on a non-idempotent write.
-export class SpotifyRequestRejectedError extends SpotifyClientError {}
+export class SpotifyRequestRejectedError extends SpotifyClientError {
+  readonly status?: number;
+
+  constructor(status?: number, message?: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export class SpotifyNotFoundError extends SpotifyRequestRejectedError {
   constructor() {
-    super("Spotify resource not found");
+    super(404, "Spotify resource not found");
     this.name = "SpotifyNotFoundError";
   }
 }
@@ -56,7 +67,7 @@ export class SpotifyRateLimitError extends SpotifyRequestRejectedError {
   readonly retryAfterSeconds: number;
 
   constructor(retryAfterSeconds: number) {
-    super(rateLimitMessage(retryAfterSeconds));
+    super(429, rateLimitMessage(retryAfterSeconds));
     this.name = "SpotifyRateLimitError";
     this.retryAfterSeconds = retryAfterSeconds;
   }
@@ -78,12 +89,27 @@ export class SpotifyClient {
       const body = await this.callSpotify(url);
       return this.parseSpotify(spotifyAlbumSchema, body);
     } catch (error) {
-      if (error instanceof SpotifyNotFoundError) {
+      if (
+        error instanceof SpotifyNotFoundError ||
+        (error instanceof SpotifyRequestRejectedError && error.status === 400)
+      ) {
         return null;
       }
 
       throw error;
     }
+  }
+
+  async searchAlbums(query: string): Promise<Album[]> {
+    const url = new URL(`${SPOTIFY_API_BASE}/search`);
+    url.searchParams.set("q", query);
+    url.searchParams.set("type", "album");
+    url.searchParams.set("limit", String(ALBUM_SEARCH_LIMIT));
+
+    const body = await this.callSpotify(url);
+    return mapSpotifyAlbumSearch(
+      this.parseSpotify(spotifyAlbumSearchSchema, body),
+    );
   }
 
   async checkSavedAlbums(albumIds: string[]): Promise<boolean[]> {
@@ -337,7 +363,7 @@ export class SpotifyClient {
         }
 
         if (status >= 400 && status < 500 && status !== 408) {
-          throw new SpotifyRequestRejectedError();
+          throw new SpotifyRequestRejectedError(status);
         }
       }
 

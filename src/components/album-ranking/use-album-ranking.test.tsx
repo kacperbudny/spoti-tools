@@ -1429,6 +1429,132 @@ describe("useAlbumRanking", () => {
     fetchRankingIds.mockRestore();
     unrankRelease.mockRestore();
   });
+
+  test("choosing a search hit puts that Release in the holder and clears hits", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const hit = {
+      albumId: "4aawyAB9vmqN3uQ7FjRGTy",
+      title: "Global Warming",
+      artists: ["Pitbull"],
+      coverUrl: "https://example.com/gw.jpg",
+      listenUrl: "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      rank: 7,
+      year: 2012,
+      type: "album" as const,
+      inLibrary: false,
+    };
+    const searchReleases = spyOn(
+      rankingClient,
+      "searchReleases",
+    ).mockResolvedValue({ hits: [hit] });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.lookup.setInput("Global");
+    });
+    act(() => {
+      result.current.lookup.submit();
+    });
+
+    await waitFor(() => {
+      expect(result.current.lookup.hits).toEqual([hit]);
+    });
+    expect(searchReleases).toHaveBeenCalledWith("Global");
+
+    act(() => {
+      result.current.lookup.holdHit(hit);
+    });
+
+    expect(result.current.holder).toEqual(hit);
+    expect(result.current.lookup.hits).toEqual([]);
+    expect(result.current.lookup.hasSearched).toBe(false);
+
+    fetchRankedPage.mockRestore();
+    searchReleases.mockRestore();
+  });
+
+  test("pasting a Spotify album puts that Release in the holder and a bad paste leaves the holder untouched", async () => {
+    const fetchRankedPage = spyOn(
+      rankingClient,
+      "fetchRankedPage",
+    ).mockResolvedValue(rankedPage(1, "First"));
+    const pastedRelease = {
+      albumId: "4aawyAB9vmqN3uQ7FjRGTy",
+      title: "Global Warming",
+      artists: ["Pitbull"],
+      coverUrl: "https://example.com/gw.jpg",
+      listenUrl: "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      rank: null,
+      year: 2012,
+      type: "album" as const,
+      inLibrary: false,
+    };
+    const resolvePastedRelease = spyOn(
+      rankingClient,
+      "resolvePastedRelease",
+    ).mockImplementation(async (input) => {
+      if (input.includes("/track/")) {
+        throw new rankingClient.AlbumRankingError(
+          "Not a Spotify album link, URI, or ID.",
+        );
+      }
+      return pastedRelease;
+    });
+
+    const { result } = renderRankingHook();
+
+    await waitFor(() => {
+      expect(result.current.rankedPage?.page).toBe(1);
+    });
+
+    act(() => {
+      result.current.lookup.changeMode("paste");
+    });
+    act(() => {
+      result.current.lookup.setInput(
+        "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
+      );
+    });
+    act(() => {
+      result.current.lookup.submit();
+    });
+
+    await waitFor(() => {
+      expect(result.current.lookup.errorMessage).toBe(
+        "Not a Spotify album link, URI, or ID.",
+      );
+    });
+    expect(result.current.holder).toBeNull();
+
+    act(() => {
+      result.current.lookup.setInput(
+        "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      );
+    });
+    expect(result.current.lookup.errorMessage).toBeNull();
+    act(() => {
+      result.current.lookup.submit();
+    });
+
+    await waitFor(() => {
+      expect(result.current.holder).toEqual(pastedRelease);
+    });
+    expect(result.current.lookup.input).toBe("");
+    expect(resolvePastedRelease).toHaveBeenCalledWith(
+      "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+    );
+
+    fetchRankedPage.mockRestore();
+    resolvePastedRelease.mockRestore();
+  });
 });
 
 function renderRankingHook(queryClient = rankingQueryClient()) {

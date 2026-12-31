@@ -3,13 +3,17 @@ import type {
   RankingStore,
   SpotifyLibrarySource,
   SpotifyRankingSource,
+  SpotifyReleaseSource,
 } from "@/lib/album-ranking/ranking";
 import {
   createLibraryPageCache,
+  InvalidAlbumPasteError,
   loadRanking,
   place,
   RankingConflictError,
   rankedPage,
+  resolveRelease,
+  searchReleases,
   unrank,
   unrankedPage,
 } from "@/lib/album-ranking/ranking";
@@ -500,6 +504,176 @@ describe("Album ranking", () => {
       }),
     ).rejects.toBeInstanceOf(SpotifyClientError);
   });
+
+  test("search maps up to 10 album hits and marks already Ranked hits", async () => {
+    const hits = Array.from({ length: 12 }, (_, index) =>
+      rankedAlbum(`album-${index + 1}`, `Title ${index + 1}`),
+    );
+    const store = memoryRankingStore({
+      "user-1": ["other-album", "album-2"],
+    });
+    const source = memoryReleaseSource({
+      searchHits: hits,
+      inLibrary: ["album-1"],
+    });
+
+    const results = await searchReleases(store, source, "user-1", "  Title  ");
+
+    expect(results).toHaveLength(10);
+    expect(results[0]).toEqual({
+      albumId: "album-1",
+      title: "Title 1",
+      artists: ["Artist"],
+      year: 2020,
+      type: "album",
+      coverUrl: "https://example.com/album-1.jpg",
+      listenUrl: "https://open.spotify.com/album/album-1",
+      rank: null,
+      inLibrary: true,
+    });
+    expect(results[1]).toMatchObject({
+      albumId: "album-2",
+      title: "Title 2",
+      rank: 2,
+      inLibrary: false,
+    });
+  });
+
+  test("blank search returns no hits without asking Spotify", async () => {
+    const store = memoryRankingStore();
+    let asked = false;
+    const source: SpotifyReleaseSource = {
+      async searchAlbums() {
+        asked = true;
+        return [];
+      },
+      async getAlbum() {
+        asked = true;
+        return null;
+      },
+      async checkSavedAlbums() {
+        asked = true;
+        return [];
+      },
+    };
+
+    expect(await searchReleases(store, source, "user-1", "   ")).toEqual([]);
+    expect(asked).toBe(false);
+  });
+
+  test("search surfaces a dead Session and Spotify failure", async () => {
+    const store = memoryRankingStore();
+    const deadSource = memoryReleaseSource({ fail: new SessionDeadError() });
+    const failingSource = memoryReleaseSource({
+      fail: new SpotifyClientError(),
+    });
+
+    await expect(
+      searchReleases(store, deadSource, "user-1", "Night"),
+    ).rejects.toBeInstanceOf(SessionDeadError);
+    await expect(
+      searchReleases(store, failingSource, "user-1", "Night"),
+    ).rejects.toBeInstanceOf(SpotifyClientError);
+  });
+
+  test.each([
+    [
+      "HTTPS album URL",
+      "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+    ],
+    [
+      "HTTPS album URL with share query",
+      "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy?si=abc123",
+    ],
+    [
+      "HTTPS album URL with locale segment",
+      "https://open.spotify.com/intl-pl/album/4aawyAB9vmqN3uQ7FjRGTy/",
+    ],
+    ["Spotify album URI", "  spotify:album:4aawyAB9vmqN3uQ7FjRGTy  "],
+    ["bare album ID", "4aawyAB9vmqN3uQ7FjRGTy"],
+  ])("paste resolves %s into a Release with rank and library status", async (_label, pasted) => {
+    const id = "4aawyAB9vmqN3uQ7FjRGTy";
+    const store = memoryRankingStore({
+      "user-1": ["other-album", id],
+    });
+    const source = memoryReleaseSource({
+      albums: { [id]: rankedAlbum(id, "Global Warming") },
+      inLibrary: [],
+    });
+
+    expect(await resolveRelease(store, source, "user-1", pasted)).toEqual({
+      albumId: id,
+      title: "Global Warming",
+      artists: ["Artist"],
+      year: 2020,
+      type: "album",
+      coverUrl: `https://example.com/${id}.jpg`,
+      listenUrl: `https://open.spotify.com/album/${id}`,
+      rank: 2,
+      inLibrary: false,
+    });
+  });
+
+  test.each([
+    "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
+    "https://open.spotify.com/artist/4aawyAB9vmqN3uQ7FjRGTy",
+    "https://open.spotify.com/playlist/4aawyAB9vmqN3uQ7FjRGTy",
+    "http://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+    "https://example.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+    "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy/tracks",
+    "https://open.spotify.com/album/not-an-id",
+    "spotify:track:4aawyAB9vmqN3uQ7FjRGTy",
+    "spotify:artist:4aawyAB9vmqN3uQ7FjRGTy",
+    "spotify:album:4aawyAB9vmqN3uQ7FjRGTy:extra",
+    "not a spotify album",
+    "   ",
+  ])("paste rejects non-album input %s without calling Spotify", async (pasted) => {
+    const store = memoryRankingStore();
+    let asked = false;
+    const source: SpotifyReleaseSource = {
+      async searchAlbums() {
+        asked = true;
+        return [];
+      },
+      async getAlbum() {
+        asked = true;
+        return null;
+      },
+      async checkSavedAlbums() {
+        asked = true;
+        return [];
+      },
+    };
+
+    await expect(
+      resolveRelease(store, source, "user-1", pasted),
+    ).rejects.toBeInstanceOf(InvalidAlbumPasteError);
+    expect(asked).toBe(false);
+  });
+
+  test("paste rejects an ID Spotify does not serve as an album", async () => {
+    const store = memoryRankingStore();
+    const source = memoryReleaseSource({ albums: {} });
+
+    await expect(
+      resolveRelease(store, source, "user-1", "4aawyAB9vmqN3uQ7FjRGTy"),
+    ).rejects.toBeInstanceOf(InvalidAlbumPasteError);
+  });
+
+  test("paste surfaces a dead Session and Spotify failure", async () => {
+    const store = memoryRankingStore();
+    const deadSource = memoryReleaseSource({ fail: new SessionDeadError() });
+    const failingSource = memoryReleaseSource({
+      fail: new SpotifyClientError(),
+    });
+
+    await expect(
+      resolveRelease(store, deadSource, "user-1", "4aawyAB9vmqN3uQ7FjRGTy"),
+    ).rejects.toBeInstanceOf(SessionDeadError);
+    await expect(
+      resolveRelease(store, failingSource, "user-1", "4aawyAB9vmqN3uQ7FjRGTy"),
+    ).rejects.toBeInstanceOf(SpotifyClientError);
+  });
 });
 
 function memoryRankingStore(
@@ -585,6 +759,32 @@ function memorySpotifySource(input: {
     async getAlbums(ids) {
       if (input.fail) throw input.fail;
       return ids.map((id) => input.albums[id] ?? null);
+    },
+    async checkSavedAlbums(ids) {
+      if (input.fail) throw input.fail;
+      return ids.map((id) => saved.has(id));
+    },
+  };
+}
+
+function memoryReleaseSource(
+  input: {
+    searchHits?: Album[];
+    albums?: Record<string, Album | null>;
+    inLibrary?: string[];
+    fail?: Error;
+  } = {},
+): SpotifyReleaseSource {
+  const saved = new Set(input.inLibrary ?? []);
+
+  return {
+    async searchAlbums() {
+      if (input.fail) throw input.fail;
+      return input.searchHits ?? [];
+    },
+    async getAlbum(id) {
+      if (input.fail) throw input.fail;
+      return input.albums?.[id] ?? null;
     },
     async checkSavedAlbums(ids) {
       if (input.fail) throw input.fail;

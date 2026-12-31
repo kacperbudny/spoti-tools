@@ -102,7 +102,108 @@ describe("AlbumRankingStage", () => {
     expect(screen.getAllByText(heldRelease.title ?? "")).toHaveLength(1);
     expect(screen.getAllByText("Neon Roads")).toHaveLength(1);
   });
+
+  test.each([
+    "ranked",
+    "unranked",
+  ] as const)("search and paste controls are available on %s view", (view) => {
+    stage = defaultStage({ view });
+    render(<AlbumRankingStage />);
+
+    expect(
+      screen.getByRole("button", { name: "Search", pressed: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Paste", pressed: false }),
+    ).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search Spotify albums")).toBeTruthy();
+  });
+
+  test("search hits show cover, title, artists, and mark already Ranked hits", () => {
+    const holdHit = mock(() => {});
+    const rankedHit = {
+      albumId: "ranked-1",
+      title: "Midnight Echo",
+      artists: ["Silver Waves"],
+      coverUrl: "https://example.com/midnight.jpg",
+      listenUrl: "https://open.spotify.com/album/ranked-1",
+      rank: 3,
+      year: 2021,
+      type: "album" as const,
+      inLibrary: true,
+    };
+    const unsavedHit = {
+      albumId: "open-1",
+      title: "Daybreak",
+      artists: ["Dawn Chorus"],
+      coverUrl: "https://example.com/daybreak.jpg",
+      listenUrl: "https://open.spotify.com/album/open-1",
+      rank: null,
+      year: 2023,
+      type: "album" as const,
+      inLibrary: false,
+    };
+    stage = defaultStage({
+      lookup: defaultLookup({
+        hits: [rankedHit, unsavedHit],
+        hasSearched: true,
+        holdHit,
+      }),
+    });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByText("Midnight Echo")).toBeTruthy();
+    expect(screen.getByText("Silver Waves")).toBeTruthy();
+    expect(screen.getByText("Ranked, place 3")).toBeTruthy();
+    expect(screen.getByAltText("Midnight Echo cover art")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(holdHit).toHaveBeenCalledWith(rankedHit);
+
+    fireEvent.click(screen.getByRole("button", { name: "Rank" }));
+    expect(holdHit).toHaveBeenCalledWith(unsavedHit);
+  });
+
+  test("a bad paste shows a short error without filling the holder", () => {
+    stage = defaultStage({
+      lookup: defaultLookup({
+        mode: "paste",
+        input: "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
+        errorMessage: "Not a Spotify album link, URI, or ID.",
+      }),
+    });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Not a Spotify album link, URI, or ID.",
+    );
+    expect(
+      screen.getByText(
+        "Put the album you want to rank here, then drop it into the ranking.",
+      ),
+    ).toBeTruthy();
+  });
 });
+
+function defaultLookup(
+  overrides: Partial<ReturnType<typeof useAlbumRanking>["lookup"]> = {},
+): ReturnType<typeof useAlbumRanking>["lookup"] {
+  return {
+    mode: "search",
+    input: "",
+    hits: [],
+    hasSearched: false,
+    isPending: false,
+    error: null,
+    errorMessage: null,
+    changeMode: mock(() => {}),
+    setInput: mock(() => {}),
+    submit: mock(() => {}),
+    holdHit: mock(() => {}),
+    clearHits: mock(() => {}),
+    ...overrides,
+  };
+}
 
 function defaultStage(
   overrides: Partial<ReturnType<typeof useAlbumRanking>> = {},
@@ -137,6 +238,7 @@ function defaultStage(
     handleUnrankedTypeToggle: mock(() => {}),
     handleUnrankedPrevious: mock(() => {}),
     handleUnrankedNext: mock(() => {}),
+    lookup: defaultLookup(),
     pickRandomHref: "/app/random-album?mode=ranked&draw=1",
     pickRandomDisabled: false,
     ...overrides,

@@ -99,6 +99,10 @@ export function useHeldRelease() {
   };
 }
 
+export function useFindRelease() {
+  return useAlbumRankingVisit().lookup;
+}
+
 export function useRankingDragGhost() {
   const visit = useAlbumRankingVisit();
   const slot =

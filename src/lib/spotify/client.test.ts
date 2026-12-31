@@ -300,6 +300,79 @@ describe("SpotifyClient", () => {
     expect(await new SpotifyClient("token").getAlbum("gone")).toBeNull();
   });
 
+  test("an album Spotify rejects with 400 is unavailable", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, { status: 400 })) as unknown as typeof fetch,
+    );
+    spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await new SpotifyClient("token").getAlbum("invalid-id")).toBeNull();
+  });
+
+  test("a short rate limit on getAlbum fails as a Spotify error, not unavailable", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, {
+          status: 429,
+          headers: { "retry-after": "0" },
+        })) as unknown as typeof fetch,
+    );
+    spyOn(console, "error").mockImplementation(() => {});
+    spyOn(console, "info").mockImplementation(() => {});
+
+    await expect(
+      new SpotifyClient("token").getAlbum("album-1"),
+    ).rejects.toBeInstanceOf(SpotifyClientError);
+  });
+
+  test("searches albums only with a limit of 10 and skips null hits", async () => {
+    let requested = "";
+    spyOn(globalThis, "fetch").mockImplementation((async (
+      input: RequestInfo | URL,
+    ) => {
+      requested = String(input instanceof Request ? input.url : input);
+      return Response.json({
+        albums: {
+          items: [
+            null,
+            {
+              id: "4aawyAB9vmqN3uQ7FjRGTy",
+              name: "Global Warming",
+              album_type: "album",
+              artists: [{ name: "Pitbull" }, { name: "Friends" }],
+              release_date: "2012-11-16",
+              images: [{ url: "https://example.com/global-warming.jpg" }],
+              external_urls: {
+                spotify:
+                  "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+              },
+            },
+          ],
+        },
+      });
+    }) as unknown as typeof fetch);
+
+    const hits = await new SpotifyClient("token").searchAlbums("Global");
+    const url = new URL(requested);
+
+    expect(url.pathname).toBe("/v1/search");
+    expect(url.searchParams.get("q")).toBe("Global");
+    expect(url.searchParams.get("type")).toBe("album");
+    expect(url.searchParams.get("limit")).toBe("10");
+    expect(hits).toEqual([
+      {
+        id: "4aawyAB9vmqN3uQ7FjRGTy",
+        title: "Global Warming",
+        artists: ["Pitbull", "Friends"],
+        year: 2012,
+        type: "album",
+        coverUrl: "https://example.com/global-warming.jpg",
+        listenUrl: "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      },
+    ]);
+  });
+
   test("checks library membership with album URIs", async () => {
     let requested = "";
     spyOn(globalThis, "fetch").mockImplementation((async (

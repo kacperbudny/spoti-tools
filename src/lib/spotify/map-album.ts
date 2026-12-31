@@ -1,9 +1,19 @@
 import type { Album } from "@/lib/random-album/album";
 import type { AlbumType } from "@/lib/random-album/album-types";
-import type { SpotifyAlbum, SpotifySavedAlbumItem } from "@/lib/spotify/types";
+import type {
+  SpotifyAlbum,
+  SpotifyAlbumSearch,
+  SpotifySavedAlbumItem,
+} from "@/lib/spotify/types";
 
 export function mapSavedAlbum(item: SpotifySavedAlbumItem): Album {
   return mapAlbum(item.album);
+}
+
+export function mapSpotifyAlbumSearch(page: SpotifyAlbumSearch): Album[] {
+  return page.albums.items
+    .filter((album): album is SpotifyAlbum => album !== null)
+    .map(mapAlbum);
 }
 
 export function mapAlbum(album: SpotifyAlbum): Album {

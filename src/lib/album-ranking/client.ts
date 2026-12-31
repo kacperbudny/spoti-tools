@@ -16,6 +16,9 @@ export type RankedPageResponse = z.infer<typeof rankedPageResponseSchema>;
 export type RankingIdsResponse = z.infer<typeof rankingIdsResponseSchema>;
 export type LibraryPageResponse = z.infer<typeof libraryPageResponseSchema>;
 export type HeldReleaseResponse = z.infer<typeof heldReleaseResponseSchema>;
+export type SearchReleasesResponse = z.infer<
+  typeof searchReleasesResponseSchema
+>;
 
 export async function fetchRankedPage(
   page: number,
@@ -52,6 +55,30 @@ export async function fetchHeldRelease(
     () =>
       http
         .get("/api/album-ranking/album", { searchParams: { id: albumId } })
+        .json(),
+    heldReleaseResponseSchema,
+  );
+}
+
+export async function searchReleases(
+  query: string,
+): Promise<SearchReleasesResponse> {
+  return rankingRequest(
+    () =>
+      http
+        .get("/api/album-ranking/search", { searchParams: { q: query } })
+        .json(),
+    searchReleasesResponseSchema,
+  );
+}
+
+export async function resolvePastedRelease(
+  input: string,
+): Promise<HeldReleaseResponse> {
+  return rankingRequest(
+    () =>
+      http
+        .get("/api/album-ranking/resolve", { searchParams: { input } })
         .json(),
     heldReleaseResponseSchema,
   );
@@ -124,6 +151,10 @@ const heldReleaseResponseSchema = z.object({
   year: z.number().nullable(),
   type: albumTypeSchema,
   inLibrary: z.boolean(),
+});
+
+const searchReleasesResponseSchema = z.object({
+  hits: z.array(heldReleaseResponseSchema),
 });
 
 const rankingErrorSchema = z.object({

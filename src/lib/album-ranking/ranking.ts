@@ -6,6 +6,7 @@ import type {
 
 export const RANKED_PAGE_SIZE = 20;
 export const UNRANKED_PAGE_SIZE = 20;
+const ALBUM_SEARCH_LIMIT = 10;
 const RANKING_REPLACE_ATTEMPTS = 5;
 
 export type RankingEntry = {
@@ -17,6 +18,13 @@ export class RankingConflictError extends Error {
   constructor() {
     super("Ranking changed.");
     this.name = "RankingConflictError";
+  }
+}
+
+export class InvalidAlbumPasteError extends Error {
+  constructor(message = "Not a Spotify album link, URI, or ID.") {
+    super(message);
+    this.name = "InvalidAlbumPasteError";
   }
 }
 
@@ -41,6 +49,24 @@ export type LibraryAlbumsPage = {
 
 export type SpotifyLibrarySource = {
   getSavedAlbumsPage(offset: number): Promise<LibraryAlbumsPage>;
+};
+
+export type SpotifyReleaseSource = {
+  searchAlbums(query: string): Promise<Album[]>;
+  getAlbum(id: string): Promise<Album | null>;
+  checkSavedAlbums(ids: string[]): Promise<boolean[]>;
+};
+
+export type ResolvedRelease = {
+  albumId: string;
+  title: string;
+  artists: string[];
+  year: number | null;
+  type: AlbumType;
+  coverUrl?: string;
+  listenUrl: string;
+  rank: number | null;
+  inLibrary: boolean;
 };
 
 export type UnrankedCursor = {
@@ -219,6 +245,66 @@ export function createLibraryPageCache(): LibraryPageCache {
   return { pages: new Map() };
 }
 
+export async function searchReleases(
+  store: RankingStore,
+  source: SpotifyReleaseSource,
+  userId: string,
+  query: string,
+): Promise<ResolvedRelease[]> {
+  const trimmed = query.trim();
+  if (trimmed === "") {
+    return [];
+  }
+
+  const [albums, ranking] = await Promise.all([
+    source.searchAlbums(trimmed),
+    loadRanking(store, userId),
+  ]);
+  const hits = albums.slice(0, ALBUM_SEARCH_LIMIT);
+  if (hits.length === 0) {
+    return [];
+  }
+
+  const saved = await source.checkSavedAlbums(hits.map((album) => album.id));
+  const rankById = new Map(
+    ranking.map((entry) => [entry.albumId, entry.position]),
+  );
+
+  return hits.map((album, index) =>
+    toResolvedRelease(
+      album,
+      rankById.get(album.id) ?? null,
+      saved[index] ?? false,
+    ),
+  );
+}
+
+export async function resolveRelease(
+  store: RankingStore,
+  source: SpotifyReleaseSource,
+  userId: string,
+  input: string,
+): Promise<ResolvedRelease> {
+  const albumId = parseSpotifyAlbumId(input);
+  if (!albumId) {
+    throw new InvalidAlbumPasteError();
+  }
+
+  const [album, ranking] = await Promise.all([
+    source.getAlbum(albumId),
+    loadRanking(store, userId),
+  ]);
+  if (!album) {
+    throw new InvalidAlbumPasteError("Spotify could not find that album.");
+  }
+
+  const saved = await source.checkSavedAlbums([album.id]);
+  const rank =
+    ranking.find((entry) => entry.albumId === album.id)?.position ?? null;
+
+  return toResolvedRelease(album, rank, saved[0] ?? false);
+}
+
 export async function unrankedPage(
   store: RankingStore,
   source: SpotifyLibrarySource,
@@ -328,4 +414,86 @@ function filledUnrankedPage(
     libraryEnded: false,
     typesHidUnranked,
   };
+}
+
+const SPOTIFY_ALBUM_ID_PATTERN = /^[A-Za-z0-9]{22}$/;
+const SPOTIFY_ALBUM_URI_PATTERN = /^spotify:album:([A-Za-z0-9]{22})$/;
+const SPOTIFY_LOCALE_SEGMENT_PATTERN = /^intl-[a-z]{2}(?:-[a-z]{2})?$/i;
+
+function toResolvedRelease(
+  album: Album,
+  rank: number | null,
+  inLibrary: boolean,
+): ResolvedRelease {
+  return {
+    albumId: album.id,
+    title: album.title,
+    artists: album.artists,
+    year: album.year,
+    type: album.type,
+    coverUrl: album.coverUrl,
+    listenUrl: album.listenUrl,
+    rank,
+    inLibrary,
+  };
+}
+
+function parseSpotifyAlbumId(input: string): string | null {
+  const trimmed = input.trim();
+  if (trimmed === "") {
+    return null;
+  }
+
+  if (SPOTIFY_ALBUM_ID_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+
+  const uriMatch = SPOTIFY_ALBUM_URI_PATTERN.exec(trimmed);
+  if (uriMatch?.[1]) {
+    return uriMatch[1];
+  }
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== "open.spotify.com" ||
+    url.port !== "" ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    return null;
+  }
+
+  const pathname = url.pathname.endsWith("/")
+    ? url.pathname.slice(0, -1)
+    : url.pathname;
+  const segments = pathname.slice(1).split("/");
+
+  if (
+    segments.length === 2 &&
+    segments[0] === "album" &&
+    segments[1] !== undefined &&
+    SPOTIFY_ALBUM_ID_PATTERN.test(segments[1])
+  ) {
+    return segments[1];
+  }
+
+  if (
+    segments.length === 3 &&
+    segments[0] !== undefined &&
+    SPOTIFY_LOCALE_SEGMENT_PATTERN.test(segments[0]) &&
+    segments[1] === "album" &&
+    segments[2] !== undefined &&
+    SPOTIFY_ALBUM_ID_PATTERN.test(segments[2])
+  ) {
+    return segments[2];
+  }
+
+  return null;
 }

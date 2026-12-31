@@ -11,6 +11,7 @@ import {
 } from "@/components/album-ranking/use-ranked-page";
 import { useRankingDrag } from "@/components/album-ranking/use-ranking-drag";
 import { useRankingWrites } from "@/components/album-ranking/use-ranking-writes";
+import { useReleaseLookup } from "@/components/album-ranking/use-release-lookup";
 import { useUnrankedPages } from "@/components/album-ranking/use-unranked-pages";
 import {
   AlbumRankingError,
@@ -43,6 +44,11 @@ export function useAlbumRanking(holdAlbumId: string | null = null) {
 
   const ranked = useRankedPage(view === "ranked");
   const unranked = useUnrankedPages(view === "unranked");
+  const lookup = useReleaseLookup({
+    onHold: (release) => {
+      updateHolder(release);
+    },
+  });
   const holdQuery = useQuery({
     queryKey: ["album-ranking", "held-release", holdAlbumId],
     queryFn: () => {
@@ -140,6 +146,7 @@ export function useAlbumRanking(holdAlbumId: string | null = null) {
     page: ranked.page,
     holder: resolvedHolder,
     onWriteStart: () => {
+      lookup.clearHits();
       holderSyncGenerationRef.current += 1;
       return holderSyncGenerationRef.current;
     },
@@ -207,7 +214,8 @@ export function useAlbumRanking(holdAlbumId: string | null = null) {
     writes.placeError instanceof SessionDeadError ||
     unranked.error instanceof SessionDeadError ||
     holderSyncError instanceof SessionDeadError ||
-    holdQuery.error instanceof SessionDeadError;
+    holdQuery.error instanceof SessionDeadError ||
+    lookup.error instanceof SessionDeadError;
 
   useEffect(() => {
     if (sessionDead) {
@@ -302,6 +310,7 @@ export function useAlbumRanking(holdAlbumId: string | null = null) {
     },
     handleUnrankedPrevious: unranked.goToPrevious,
     handleUnrankedNext: unranked.goToNext,
+    lookup,
   };
 }
 
