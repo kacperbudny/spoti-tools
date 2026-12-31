@@ -2,10 +2,7 @@
 
 import { Link2, LoaderCircle, Search, X } from "lucide-react";
 import { type DragEvent, type FormEvent, useEffect, useRef } from "react";
-import {
-  useFindRelease,
-  useHeldRelease,
-} from "@/components/album-ranking/album-ranking-visit-provider";
+import { useHeldRelease } from "@/components/album-ranking/album-ranking-visit-provider";
 import { Cover, SpotifyLink } from "@/components/album-ranking/release-cover";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,45 +12,21 @@ import { ALBUM_TYPE_LABELS } from "@/lib/random-album/album-types";
 import { cn } from "@/lib/utils";
 
 export function ReleaseHolder() {
-  const { holder, draggingId, clear, dropOnHolder, startDrag, endDrag } =
-    useHeldRelease();
-  const lookup = useFindRelease();
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const {
+    holder,
+    draggingId,
+    lookup,
+    clear,
+    dropOnHolder,
+    startDrag,
+    endDrag,
+  } = useHeldRelease();
   const canDrop = draggingId !== null && draggingId !== holder?.albumId;
   const floatingOpen =
     holder === null &&
     !canDrop &&
     (lookup.popoverOpen || lookup.errorMessage !== null);
-
-  useEffect(() => {
-    if (!floatingOpen) {
-      return;
-    }
-
-    function handlePointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (
-        target instanceof Node &&
-        containerRef.current &&
-        !containerRef.current.contains(target)
-      ) {
-        lookup.dismiss();
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        lookup.dismiss();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [floatingOpen, lookup.dismiss]);
+  const containerRef = useDismissFloating(floatingOpen, lookup.dismiss);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -241,6 +214,44 @@ export function ReleaseHolder() {
       ) : null}
     </div>
   );
+}
+
+function useDismissFloating(open: boolean, onDismiss: () => void) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        containerRef.current &&
+        !containerRef.current.contains(target)
+      ) {
+        onDismissRef.current();
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onDismissRef.current();
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  return containerRef;
 }
 
 function SearchHitRow({

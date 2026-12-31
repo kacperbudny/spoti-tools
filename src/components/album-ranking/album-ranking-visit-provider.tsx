@@ -92,15 +92,12 @@ export function useHeldRelease() {
   return {
     holder: visit.holder,
     draggingId: visit.draggingId,
+    lookup: visit.lookup,
     clear: visit.handleClearHolder,
     dropOnHolder: visit.handleDropOnHolder,
     startDrag: visit.startDrag,
     endDrag: visit.endDrag,
   };
-}
-
-export function useFindRelease() {
-  return useAlbumRankingVisit().lookup;
 }
 
 export function useRankingDragGhost() {
