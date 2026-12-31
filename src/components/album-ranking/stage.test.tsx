@@ -102,7 +102,131 @@ describe("AlbumRankingStage", () => {
     expect(screen.getAllByText(heldRelease.title ?? "")).toHaveLength(1);
     expect(screen.getAllByText("Neon Roads")).toHaveLength(1);
   });
+
+  test.each([
+    "ranked",
+    "unranked",
+  ] as const)("empty holder shows the unified search and paste bar on %s view", (view) => {
+    stage = defaultStage({ view });
+    render(<AlbumRankingStage />);
+
+    expect(
+      screen.getByPlaceholderText(
+        "Search Spotify albums or paste a link, URI, or ID…",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+  });
+
+  test("recognized paste format switches the holder action to Hold", () => {
+    stage = defaultStage({
+      lookup: defaultLookup({
+        action: "paste",
+        input: "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      }),
+    });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByRole("button", { name: "Hold" })).toBeTruthy();
+  });
+
+  test("search hits appear in a hovering popover with cover, title, artists, year, type, and Ranked markers", () => {
+    const holdHit = mock(() => {});
+    const dismiss = mock(() => {});
+    const rankedHit = {
+      albumId: "ranked-1",
+      title: "Midnight Echo",
+      artists: ["Silver Waves"],
+      coverUrl: "https://example.com/midnight.jpg",
+      listenUrl: "https://open.spotify.com/album/ranked-1",
+      rank: 3,
+      year: 2021,
+      type: "album" as const,
+      inLibrary: true,
+    };
+    const unsavedHit = {
+      albumId: "open-1",
+      title: "Daybreak",
+      artists: ["Dawn Chorus"],
+      coverUrl: "https://example.com/daybreak.jpg",
+      listenUrl: "https://open.spotify.com/album/open-1",
+      rank: null,
+      year: 2023,
+      type: "single" as const,
+      inLibrary: false,
+    };
+    stage = defaultStage({
+      lookup: defaultLookup({
+        hits: [rankedHit, unsavedHit],
+        hasSearched: true,
+        popoverOpen: true,
+        holdHit,
+        dismiss,
+      }),
+    });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByRole("list", { name: "Matching albums" })).toBeTruthy();
+    expect(screen.getByText("Midnight Echo")).toBeTruthy();
+    expect(screen.getByText("Silver Waves")).toBeTruthy();
+    expect(screen.getByText("2021 · Album")).toBeTruthy();
+    expect(screen.getByText("Ranked, place 3")).toBeTruthy();
+    expect(screen.getByAltText("Midnight Echo cover art")).toBeTruthy();
+    expect(screen.getByText("2023 · Single/EP")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Midnight Echo/i }));
+    expect(holdHit).toHaveBeenCalledWith(rankedHit);
+
+    fireEvent.click(screen.getByRole("button", { name: /Daybreak/i }));
+    expect(holdHit).toHaveBeenCalledWith(unsavedHit);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  test("a bad paste shows a short error without filling the holder", () => {
+    stage = defaultStage({
+      lookup: defaultLookup({
+        action: "paste",
+        input: "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
+        errorMessage: "Not a Spotify album link, URI, or ID.",
+      }),
+    });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Not a Spotify album link, URI, or ID.",
+    );
+    expect(screen.queryByText("Holding")).toBeNull();
+    expect(
+      screen.getByPlaceholderText(
+        "Search Spotify albums or paste a link, URI, or ID…",
+      ),
+    ).toBeTruthy();
+  });
 });
+
+function defaultLookup(
+  overrides: Partial<ReturnType<typeof useAlbumRanking>["lookup"]> = {},
+): ReturnType<typeof useAlbumRanking>["lookup"] {
+  return {
+    action: "search",
+    input: "",
+    hits: [],
+    hasSearched: false,
+    popoverOpen: false,
+    isPending: false,
+    error: null,
+    errorMessage: null,
+    setInput: mock(() => {}),
+    submit: mock(() => {}),
+    holdHit: mock(() => {}),
+    clearHits: mock(() => {}),
+    openPopover: mock(() => {}),
+    dismiss: mock(() => {}),
+    ...overrides,
+  };
+}
 
 function defaultStage(
   overrides: Partial<ReturnType<typeof useAlbumRanking>> = {},
@@ -137,6 +261,7 @@ function defaultStage(
     handleUnrankedTypeToggle: mock(() => {}),
     handleUnrankedPrevious: mock(() => {}),
     handleUnrankedNext: mock(() => {}),
+    lookup: defaultLookup(),
     pickRandomHref: "/app/random-album?mode=ranked&draw=1",
     pickRandomDisabled: false,
     ...overrides,

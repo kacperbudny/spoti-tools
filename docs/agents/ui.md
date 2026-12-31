@@ -27,6 +27,12 @@ Before building UI with raw HTML + Tailwind:
 - Keep `components.json` registry in sync: new shadcn adds belong in the repo, committed with the feature that uses them.
 - Import `cn` from `@/lib/utils`.
 
+## Overlays
+
+A floating result list, menu, or panel anchored to a control is a Popover. Add the matching shadcn primitive (`popover`, or `combobox` for a searchable list on an input).
+
+`Card` clips overflow. Place a Popover or other overlay as a sibling of `Card`, or portal it.
+
 ## Signed-in scroll
 
 Signed-in pages scroll in `AuthenticatedShell`'s `main` (`src/components/app/authenticated-shell.tsx`: `overflow-y-auto p-8`). Sticky Tool chrome accounts for that padding.

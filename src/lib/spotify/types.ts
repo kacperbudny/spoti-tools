@@ -36,6 +36,12 @@ export const spotifyArtistSchema = z.object({
   images: z.array(z.object({ url: z.string() })),
 });
 
+export const spotifyAlbumSearchSchema = z.object({
+  albums: z.object({
+    items: z.array(spotifyAlbumSchema.nullable()),
+  }),
+});
+
 export const spotifyArtistSearchSchema = z.object({
   artists: z.object({
     items: z.array(spotifyArtistSchema),
@@ -117,6 +123,7 @@ export const spotifyPlaylistImagesSchema = z.array(
 
 export type SpotifyAlbumType = z.infer<typeof spotifyAlbumTypeSchema>;
 export type SpotifyAlbum = z.infer<typeof spotifyAlbumSchema>;
+export type SpotifyAlbumSearch = z.infer<typeof spotifyAlbumSearchSchema>;
 export type SpotifySavedAlbumItem = z.infer<typeof spotifySavedAlbumItemSchema>;
 export type SpotifySavedAlbumsPage = z.infer<
   typeof spotifySavedAlbumsPageSchema

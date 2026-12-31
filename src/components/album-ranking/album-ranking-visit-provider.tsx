@@ -92,6 +92,7 @@ export function useHeldRelease() {
   return {
     holder: visit.holder,
     draggingId: visit.draggingId,
+    lookup: visit.lookup,
     clear: visit.handleClearHolder,
     dropOnHolder: visit.handleDropOnHolder,
     startDrag: visit.startDrag,
