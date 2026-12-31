@@ -9,22 +9,29 @@ import {
   resolvePastedRelease,
   searchReleases,
 } from "@/lib/album-ranking/client";
+import { classifyReleaseLookupInput } from "@/lib/album-ranking/ranking";
 import { SessionDeadError } from "@/lib/auth/errors";
 
-export type ReleaseLookupMode = "search" | "paste";
+export type ReleaseLookupAction = "search" | "paste";
 
 export function useReleaseLookup({
   onHold,
 }: {
   onHold: (release: HeldRelease) => void;
 }) {
-  const [mode, setMode] = useState<ReleaseLookupMode>("search");
   const [input, setInputState] = useState("");
+  const [popoverOpen, setPopoverOpen] = useState(false);
   const generationRef = useRef(0);
 
   const searchMutation = useMutation({
     mutationFn: ({ query }: { query: string; generation: number }) =>
       searchReleases(query),
+    onSuccess: (_response, variables) => {
+      if (variables.generation !== generationRef.current) {
+        return;
+      }
+      setPopoverOpen(true);
+    },
   });
 
   const pasteMutation = useMutation({
@@ -35,77 +42,98 @@ export function useReleaseLookup({
         return;
       }
       setInputState("");
+      setPopoverOpen(false);
       onHold(release);
     },
   });
 
-  const isPending =
-    mode === "search" ? searchMutation.isPending : pasteMutation.isPending;
-  const error = mode === "search" ? searchMutation.error : pasteMutation.error;
-  const hits = mode === "search" ? (searchMutation.data?.hits ?? []) : [];
-  const hasSearched = mode === "search" && searchMutation.isSuccess;
-
-  function changeMode(nextMode: ReleaseLookupMode) {
-    if (nextMode === mode) {
-      return;
-    }
-    generationRef.current += 1;
-    setMode(nextMode);
-    setInputState("");
-    searchMutation.reset();
-    pasteMutation.reset();
-  }
+  const intent = classifyReleaseLookupInput(input);
+  const action: ReleaseLookupAction =
+    intent.kind === "paste" || intent.kind === "invalid-paste"
+      ? "paste"
+      : "search";
+  const isPending = searchMutation.isPending || pasteMutation.isPending;
+  const error = searchMutation.error ?? pasteMutation.error;
+  const hits = searchMutation.data?.hits ?? [];
+  const hasSearched = searchMutation.isSuccess;
 
   function setInput(value: string) {
     setInputState(value);
-    if (mode === "search" && searchMutation.isError) {
+    generationRef.current += 1;
+    setPopoverOpen(false);
+    if (searchMutation.isSuccess || searchMutation.isError) {
       searchMutation.reset();
-    } else if (mode === "paste" && pasteMutation.isError) {
+    }
+    if (pasteMutation.isError) {
       pasteMutation.reset();
     }
   }
 
   function submit() {
-    const trimmed = input.trim();
-    if (trimmed === "" || isPending) {
+    if (intent.kind === "empty" || isPending) {
       return;
     }
 
     generationRef.current += 1;
     const generation = generationRef.current;
 
-    if (mode === "search") {
-      searchMutation.mutate({ query: trimmed, generation });
+    if (intent.kind === "paste" || intent.kind === "invalid-paste") {
+      setPopoverOpen(false);
+      searchMutation.reset();
+      pasteMutation.mutate({ pasted: input.trim(), generation });
       return;
     }
 
-    pasteMutation.mutate({ pasted: trimmed, generation });
+    pasteMutation.reset();
+    searchMutation.mutate({ query: intent.query, generation });
   }
 
   function holdHit(hit: HeldReleaseResponse) {
     generationRef.current += 1;
+    setInputState("");
+    setPopoverOpen(false);
     searchMutation.reset();
+    pasteMutation.reset();
     onHold(hit);
   }
 
   function clearHits() {
     generationRef.current += 1;
+    setPopoverOpen(false);
     searchMutation.reset();
   }
 
+  function openPopover() {
+    if (hasSearched) {
+      setPopoverOpen(true);
+    }
+  }
+
+  function dismiss() {
+    setPopoverOpen(false);
+    if (searchMutation.isError) {
+      searchMutation.reset();
+    }
+    if (pasteMutation.isError) {
+      pasteMutation.reset();
+    }
+  }
+
   return {
-    mode,
+    action,
     input,
     hits,
     hasSearched,
+    popoverOpen: popoverOpen && hasSearched && !isPending && !error,
     isPending,
     error,
     errorMessage: lookupErrorMessage(error),
-    changeMode,
     setInput,
     submit,
     holdHit,
     clearHits,
+    openPopover,
+    dismiss,
   };
 }
 

@@ -1460,14 +1460,26 @@ describe("useAlbumRanking", () => {
     act(() => {
       result.current.lookup.setInput("Global");
     });
+    expect(result.current.lookup.action).toBe("search");
     act(() => {
       result.current.lookup.submit();
     });
 
     await waitFor(() => {
       expect(result.current.lookup.hits).toEqual([hit]);
+      expect(result.current.lookup.popoverOpen).toBe(true);
     });
     expect(searchReleases).toHaveBeenCalledWith("Global");
+
+    act(() => {
+      result.current.lookup.dismiss();
+    });
+    expect(result.current.lookup.popoverOpen).toBe(false);
+
+    act(() => {
+      result.current.lookup.openPopover();
+    });
+    expect(result.current.lookup.popoverOpen).toBe(true);
 
     act(() => {
       result.current.lookup.holdHit(hit);
@@ -1476,12 +1488,13 @@ describe("useAlbumRanking", () => {
     expect(result.current.holder).toEqual(hit);
     expect(result.current.lookup.hits).toEqual([]);
     expect(result.current.lookup.hasSearched).toBe(false);
+    expect(result.current.lookup.popoverOpen).toBe(false);
 
     fetchRankedPage.mockRestore();
     searchReleases.mockRestore();
   });
 
-  test("pasting a Spotify album puts that Release in the holder and a bad paste leaves the holder untouched", async () => {
+  test("auto-detected paste puts that Release in the holder and a bad paste leaves the holder untouched", async () => {
     const fetchRankedPage = spyOn(
       rankingClient,
       "fetchRankedPage",
@@ -1516,13 +1529,11 @@ describe("useAlbumRanking", () => {
     });
 
     act(() => {
-      result.current.lookup.changeMode("paste");
-    });
-    act(() => {
       result.current.lookup.setInput(
         "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
       );
     });
+    expect(result.current.lookup.action).toBe("paste");
     act(() => {
       result.current.lookup.submit();
     });
@@ -1539,6 +1550,7 @@ describe("useAlbumRanking", () => {
         "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
       );
     });
+    expect(result.current.lookup.action).toBe("paste");
     expect(result.current.lookup.errorMessage).toBeNull();
     act(() => {
       result.current.lookup.submit();

@@ -6,6 +6,7 @@ import type {
   SpotifyReleaseSource,
 } from "@/lib/album-ranking/ranking";
 import {
+  classifyReleaseLookupInput,
   createLibraryPageCache,
   InvalidAlbumPasteError,
   loadRanking,
@@ -673,6 +674,38 @@ describe("Album ranking", () => {
     await expect(
       resolveRelease(store, failingSource, "user-1", "4aawyAB9vmqN3uQ7FjRGTy"),
     ).rejects.toBeInstanceOf(SpotifyClientError);
+  });
+
+  test("lookup input classification routes album pastes, non-album links, and search queries", () => {
+    expect(classifyReleaseLookupInput("   ")).toEqual({ kind: "empty" });
+    expect(
+      classifyReleaseLookupInput(
+        "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy?si=abc",
+      ),
+    ).toEqual({ kind: "paste", albumId: "4aawyAB9vmqN3uQ7FjRGTy" });
+    expect(
+      classifyReleaseLookupInput("spotify:album:4aawyAB9vmqN3uQ7FjRGTy"),
+    ).toEqual({ kind: "paste", albumId: "4aawyAB9vmqN3uQ7FjRGTy" });
+    expect(classifyReleaseLookupInput("4aawyAB9vmqN3uQ7FjRGTy")).toEqual({
+      kind: "paste",
+      albumId: "4aawyAB9vmqN3uQ7FjRGTy",
+    });
+    expect(
+      classifyReleaseLookupInput(
+        "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
+      ),
+    ).toEqual({ kind: "invalid-paste" });
+    expect(
+      classifyReleaseLookupInput("spotify:artist:4aawyAB9vmqN3uQ7FjRGTy"),
+    ).toEqual({ kind: "invalid-paste" });
+    expect(
+      classifyReleaseLookupInput(
+        "http://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      ),
+    ).toEqual({ kind: "invalid-paste" });
+    expect(classifyReleaseLookupInput("  FISSION Dead Poet Society  ")).toEqual(
+      { kind: "search", query: "FISSION Dead Poet Society" },
+    );
   });
 });
 

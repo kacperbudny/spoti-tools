@@ -106,21 +106,33 @@ describe("AlbumRankingStage", () => {
   test.each([
     "ranked",
     "unranked",
-  ] as const)("search and paste controls are available on %s view", (view) => {
+  ] as const)("empty holder shows the unified search and paste bar on %s view", (view) => {
     stage = defaultStage({ view });
     render(<AlbumRankingStage />);
 
     expect(
-      screen.getByRole("button", { name: "Search", pressed: true }),
+      screen.getByPlaceholderText(
+        "Search Spotify albums or paste a link, URI, or ID…",
+      ),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Paste", pressed: false }),
-    ).toBeTruthy();
-    expect(screen.getByPlaceholderText("Search Spotify albums")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
   });
 
-  test("search hits show cover, title, artists, and mark already Ranked hits", () => {
+  test("recognized paste format switches the holder action to Hold", () => {
+    stage = defaultStage({
+      lookup: defaultLookup({
+        action: "paste",
+        input: "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+      }),
+    });
+    render(<AlbumRankingStage />);
+
+    expect(screen.getByRole("button", { name: "Hold" })).toBeTruthy();
+  });
+
+  test("search hits appear in a hovering popover with cover, title, artists, and Ranked markers", () => {
     const holdHit = mock(() => {});
+    const dismiss = mock(() => {});
     const rankedHit = {
       albumId: "ranked-1",
       title: "Midnight Echo",
@@ -147,27 +159,38 @@ describe("AlbumRankingStage", () => {
       lookup: defaultLookup({
         hits: [rankedHit, unsavedHit],
         hasSearched: true,
+        popoverOpen: true,
         holdHit,
+        dismiss,
       }),
     });
     render(<AlbumRankingStage />);
 
+    expect(screen.getByRole("list", { name: "Matching albums" })).toBeTruthy();
     expect(screen.getByText("Midnight Echo")).toBeTruthy();
     expect(screen.getByText("Silver Waves")).toBeTruthy();
     expect(screen.getByText("Ranked, place 3")).toBeTruthy();
     expect(screen.getByAltText("Midnight Echo cover art")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    fireEvent.click(screen.getByRole("button", { name: /Midnight Echo/i }));
     expect(holdHit).toHaveBeenCalledWith(rankedHit);
 
-    fireEvent.click(screen.getByRole("button", { name: "Rank" }));
+    fireEvent.click(screen.getByRole("button", { name: /Daybreak/i }));
     expect(holdHit).toHaveBeenCalledWith(unsavedHit);
+
+    fireEvent.keyDown(
+      screen.getByPlaceholderText(
+        "Search Spotify albums or paste a link, URI, or ID…",
+      ),
+      { key: "Escape" },
+    );
+    expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
   test("a bad paste shows a short error without filling the holder", () => {
     stage = defaultStage({
       lookup: defaultLookup({
-        mode: "paste",
+        action: "paste",
         input: "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy",
         errorMessage: "Not a Spotify album link, URI, or ID.",
       }),
@@ -177,9 +200,10 @@ describe("AlbumRankingStage", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "Not a Spotify album link, URI, or ID.",
     );
+    expect(screen.queryByText("Holding")).toBeNull();
     expect(
-      screen.getByText(
-        "Put the album you want to rank here, then drop it into the ranking.",
+      screen.getByPlaceholderText(
+        "Search Spotify albums or paste a link, URI, or ID…",
       ),
     ).toBeTruthy();
   });
@@ -189,18 +213,20 @@ function defaultLookup(
   overrides: Partial<ReturnType<typeof useAlbumRanking>["lookup"]> = {},
 ): ReturnType<typeof useAlbumRanking>["lookup"] {
   return {
-    mode: "search",
+    action: "search",
     input: "",
     hits: [],
     hasSearched: false,
+    popoverOpen: false,
     isPending: false,
     error: null,
     errorMessage: null,
-    changeMode: mock(() => {}),
     setInput: mock(() => {}),
     submit: mock(() => {}),
     holdHit: mock(() => {}),
     clearHits: mock(() => {}),
+    openPopover: mock(() => {}),
+    dismiss: mock(() => {}),
     ...overrides,
   };
 }

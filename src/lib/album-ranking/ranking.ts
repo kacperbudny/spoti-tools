@@ -69,6 +69,12 @@ export type ResolvedRelease = {
   inLibrary: boolean;
 };
 
+export type ReleaseLookupIntent =
+  | { kind: "empty" }
+  | { kind: "paste"; albumId: string }
+  | { kind: "invalid-paste" }
+  | { kind: "search"; query: string };
+
 export type UnrankedCursor = {
   libraryOffset: number;
   albumIndex: number;
@@ -305,6 +311,24 @@ export async function resolveRelease(
   return toResolvedRelease(album, rank, saved[0] ?? false);
 }
 
+export function classifyReleaseLookupInput(input: string): ReleaseLookupIntent {
+  const trimmed = input.trim();
+  if (trimmed === "") {
+    return { kind: "empty" };
+  }
+
+  const albumId = parseSpotifyAlbumId(trimmed);
+  if (albumId) {
+    return { kind: "paste", albumId };
+  }
+
+  if (LOOKS_LIKE_PASTE_PATTERN.test(trimmed)) {
+    return { kind: "invalid-paste" };
+  }
+
+  return { kind: "search", query: trimmed };
+}
+
 export async function unrankedPage(
   store: RankingStore,
   source: SpotifyLibrarySource,
@@ -419,6 +443,8 @@ function filledUnrankedPage(
 const SPOTIFY_ALBUM_ID_PATTERN = /^[A-Za-z0-9]{22}$/;
 const SPOTIFY_ALBUM_URI_PATTERN = /^spotify:album:([A-Za-z0-9]{22})$/;
 const SPOTIFY_LOCALE_SEGMENT_PATTERN = /^intl-[a-z]{2}(?:-[a-z]{2})?$/i;
+const LOOKS_LIKE_PASTE_PATTERN =
+  /^(?:https?:\/\/|spotify:|open\.spotify\.com\/)/i;
 
 function toResolvedRelease(
   album: Album,

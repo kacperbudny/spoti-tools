@@ -10,7 +10,6 @@ import {
 import { RankedView } from "@/components/album-ranking/ranked-view";
 import { DragGhost } from "@/components/album-ranking/ranking-drag";
 import { ReleaseHolder } from "@/components/album-ranking/release-holder";
-import { ReleaseLookup } from "@/components/album-ranking/release-lookup";
 import {
   UnrankedTypeFilters,
   UnrankedView,
@@ -101,8 +100,6 @@ function AlbumRankingVisit() {
           disabled={pickRandomDisabled}
         />
       </header>
-
-      <ReleaseLookup />
 
       <ReleaseHolder />
 
