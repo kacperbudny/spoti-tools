@@ -130,7 +130,7 @@ describe("AlbumRankingStage", () => {
     expect(screen.getByRole("button", { name: "Hold" })).toBeTruthy();
   });
 
-  test("search hits appear in a hovering popover with cover, title, artists, and Ranked markers", () => {
+  test("search hits appear in a hovering popover with cover, title, artists, year, type, and Ranked markers", () => {
     const holdHit = mock(() => {});
     const dismiss = mock(() => {});
     const rankedHit = {
@@ -152,7 +152,7 @@ describe("AlbumRankingStage", () => {
       listenUrl: "https://open.spotify.com/album/open-1",
       rank: null,
       year: 2023,
-      type: "album" as const,
+      type: "single" as const,
       inLibrary: false,
     };
     stage = defaultStage({
@@ -169,8 +169,10 @@ describe("AlbumRankingStage", () => {
     expect(screen.getByRole("list", { name: "Matching albums" })).toBeTruthy();
     expect(screen.getByText("Midnight Echo")).toBeTruthy();
     expect(screen.getByText("Silver Waves")).toBeTruthy();
+    expect(screen.getByText("2021 · Album")).toBeTruthy();
     expect(screen.getByText("Ranked, place 3")).toBeTruthy();
     expect(screen.getByAltText("Midnight Echo cover art")).toBeTruthy();
+    expect(screen.getByText("2023 · Single/EP")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Midnight Echo/i }));
     expect(holdHit).toHaveBeenCalledWith(rankedHit);

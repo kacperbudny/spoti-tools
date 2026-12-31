@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { HeldReleaseResponse } from "@/lib/album-ranking/client";
+import { ALBUM_TYPE_LABELS } from "@/lib/random-album/album-types";
 import { cn } from "@/lib/utils";
 
 export function ReleaseHolder() {
@@ -272,6 +273,9 @@ function SearchHitRow({
             {hit.artists.join(", ")}
           </span>
         ) : null}
+        <span className="truncate text-xs text-muted-foreground">
+          {[hit.year, ALBUM_TYPE_LABELS[hit.type]].filter(Boolean).join(" · ")}
+        </span>
         {hit.rank !== null ? (
           <span className="text-xs text-muted-foreground">
             Ranked, place {hit.rank}
